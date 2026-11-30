@@ -12,8 +12,7 @@ import {
 } from 'react-native';
 
 import MapViewNative, {
-  PROVIDER_GOOGLE,
-  Region,
+  type Region,
 } from 'react-native-maps';
 
 import CustomMarker from './CustomMarker';
@@ -48,7 +47,6 @@ const AMBULANCES: Location[] = [
 function MapView({ currentLocation }: MapViewProps) {
   const userLocation = currentLocation ?? DEFAULT_LOCATION;
 
-  // Mengoptimalkan perhitungan wilayah awal peta
   const initialRegion = useMemo<Region>(
     () => ({
       latitude: userLocation.latitude,
@@ -59,7 +57,6 @@ function MapView({ currentLocation }: MapViewProps) {
     [userLocation.latitude, userLocation.longitude]
   );
 
-  // Mengoptimalkan pembuatan marker rumah sakit
   const hospitalMarkers = useMemo(
     () =>
       HOSPITALS.map((hospital, index) => (
@@ -73,7 +70,6 @@ function MapView({ currentLocation }: MapViewProps) {
     []
   );
 
-  // Mengoptimalkan pembuatan marker ambulans
   const ambulanceMarkers = useMemo(
     () =>
       AMBULANCES.map((ambulance, index) => (
@@ -87,7 +83,6 @@ function MapView({ currentLocation }: MapViewProps) {
     []
   );
 
-  // Callback ketika peta selesai dimuat
   const handleMapReady = useCallback(() => {
     console.log('Peta SehatSigap siap digunakan');
   }, []);
@@ -96,7 +91,6 @@ function MapView({ currentLocation }: MapViewProps) {
     <View style={styles.container}>
       <MapViewNative
         style={styles.map}
-        provider={PROVIDER_GOOGLE}
         initialRegion={initialRegion}
         showsUserLocation={false}
         showsMyLocationButton={false}
@@ -105,22 +99,16 @@ function MapView({ currentLocation }: MapViewProps) {
         onMapReady={handleMapReady}
         accessibilityLabel="Peta lokasi SehatSigap"
       >
-        {/* Marker lokasi pengguna */}
         <CustomMarker
           coordinate={userLocation}
           title="Lokasi Pengguna"
           type="user"
         />
 
-        {/* Marker rumah sakit */}
         {hospitalMarkers}
-
-        {/* Marker ambulans */}
         {ambulanceMarkers}
-
       </MapViewNative>
 
-      {/* Label peta */}
       <View
         style={styles.mapLabel}
         accessible={true}
@@ -166,4 +154,3 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 });
- 

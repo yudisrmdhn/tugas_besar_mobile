@@ -1,46 +1,31 @@
+
 import * as SecureStore from 'expo-secure-store';
 
-console.log('SecureStore tersedia:', Object.keys(SecureStore));
-console.log(
-  'getItemAsync:',
-  typeof SecureStore.getItemAsync
-);
-console.log(
-  'setItemAsync:',
-  typeof SecureStore.setItemAsync
-);
-console.log(
-  'deleteItemAsync:',
-  typeof SecureStore.deleteItemAsync
-);
+// Key penyimpanan data sensitif
+export const SECURE_KEYS = {
+  USER_DATA: 'user_data',
+  AUTH_TOKEN: 'auth_token',
+  USER_NIK: 'user_nik',
+};
 
+// Menyimpan data secara aman
 export const saveSecureData = async (
   key: string,
   value: string
 ): Promise<void> => {
-  if (typeof SecureStore.setItemAsync !== 'function') {
-    throw new Error('SecureStore.setItemAsync tidak tersedia');
-  }
-
   await SecureStore.setItemAsync(key, value);
 };
 
+// Mengambil data
 export const getSecureData = async (
   key: string
 ): Promise<string | null> => {
-  if (typeof SecureStore.getItemAsync !== 'function') {
-    throw new Error('SecureStore.getItemAsync tidak tersedia');
-  }
-
   return await SecureStore.getItemAsync(key);
 };
 
+// Menghapus data
 export const deleteSecureData = async (
   key: string
 ): Promise<void> => {
-  if (typeof SecureStore.deleteItemAsync !== 'function') {
-    throw new Error('SecureStore.deleteItemAsync tidak tersedia');
-  }
-
   await SecureStore.deleteItemAsync(key);
-}; 
+};

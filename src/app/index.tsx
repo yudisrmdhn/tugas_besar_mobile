@@ -1,5 +1,5 @@
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 
 import {
   View,
@@ -12,9 +12,41 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import MapView from '../components/MapView';
 import EmergencyButton from '../components/EmergencyButton';
+import ConnectionStatus from '../components/ConnectionStatus';
+import OfflineBanner from '../components/OfflineBanner';
+
+import { useAppStore } from '../store/useAppStore';
 import colors from '../constants/colors';
 
 export default function HomeScreen() {
+  const networkStatus = useAppStore(
+    (state) => state.networkStatus
+  );
+
+  const initializeNetworkListener = useAppStore(
+    (state) => state.initializeNetworkListener
+  );
+
+  // Memantau perubahan koneksi internet
+  useEffect(() => {
+    let unsubscribe: (() => void) | undefined;
+    let mounted = true;
+
+    initializeNetworkListener().then((stopListening) => {
+      if (mounted) {
+        unsubscribe = stopListening;
+      } else {
+        stopListening();
+      }
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe?.();
+    };
+  }, [initializeNetworkListener]);
+
+  // Konfirmasi permintaan darurat
   const handleEmergency = useCallback(() => {
     Alert.alert(
       'Konfirmasi Darurat',
@@ -56,19 +88,13 @@ export default function HomeScreen() {
             </Text>
           </View>
 
-          <View
-            style={styles.statusContainer}
-            accessible={true}
-            accessibilityRole="text"
-            accessibilityLabel="Status aplikasi siap"
-          >
-            <View style={styles.statusDot} />
-
-            <Text style={styles.status}>
-              Siap
-            </Text>
-          </View>
+          <ConnectionStatus status={networkStatus} />
         </View>
+
+        {/* OFFLINE WARNING */}
+        <OfflineBanner
+          visible={networkStatus === 'offline'}
+        />
 
         {/* MAP */}
         <View style={styles.mapContainer}>
@@ -108,7 +134,6 @@ const styles = StyleSheet.create({
     gap: 14,
   },
 
-  // HEADER
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -134,32 +159,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
 
-  // STATUS
-  statusContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.paleGreen,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 20,
-    flexShrink: 0,
-  },
-
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: colors.primary,
-    marginRight: 5,
-  },
-
-  status: {
-    color: colors.primary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-
-  // MAP
   mapContainer: {
     flex: 1,
     minHeight: 250,
@@ -167,7 +166,6 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
 
-  // FOOTER
   footer: {
     gap: 10,
     paddingBottom: 12,
@@ -182,7 +180,6 @@ const styles = StyleSheet.create({
   disclaimer: {
     fontSize: 11,
     color: colors.muted,
-    textAlign: 'center', 
-  },  
+    textAlign: 'center',
+  },
 });
- 

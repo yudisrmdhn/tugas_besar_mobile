@@ -1,3 +1,4 @@
+
 // Role pengguna aplikasi
 export type UserRole = 'victim' | 'first_responder' | 'admin';
 
@@ -13,6 +14,15 @@ export interface User {
 export interface Location {
   latitude: number;
   longitude: number;
+}
+
+// Data fasilitas kesehatan
+export interface MedicalFacility {
+  id: string;
+  name: string;
+  latitude: number;
+  longitude: number;
+  type?: string;
 }
 
 // Status keadaan darurat
@@ -37,4 +47,4 @@ export interface EmergencyContact {
   id: string;
   name: string;
   phone: string;
-} 
+}
