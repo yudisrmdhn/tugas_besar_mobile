@@ -1,26 +1,115 @@
+import { useEffect } from 'react';
 
-import { useEffect, useState } from 'react';
 import {
   View,
   Text,
   ActivityIndicator,
   StyleSheet,
-  Pressable,
 } from 'react-native';
 
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
-  SafeAreaProvider,
-  SafeAreaView,
-} from 'react-native-safe-area-context';
+  NavigationContainer,
+} from '@react-navigation/native';
+import {
+  createBottomTabNavigator,
+} from '@react-navigation/bottom-tabs';
+
+import { Ionicons } from '@expo/vector-icons';
 
 import { useAppStore } from './src/store/useAppStore';
+
 import HomeScreen from './src/app/index';
-import Dashboard from './src/app/dashboard';
+import DashboardScreen from './src/app/dashboard';
+import EmergencyScreen from './src/app/emergency';
 
-function AppContent() {
-  const [currentPage, setCurrentPage] = useState<'home' | 'dashboard'>('home');
+import colors from './src/constants/colors';
 
-  const isLoading = useAppStore((state) => state.isLoading);
+const Tab = createBottomTabNavigator();
+
+function MainNavigation() {
+  return (
+    <NavigationContainer>
+      <Tab.Navigator
+        screenOptions={({ route }) => ({
+          headerShown: false,
+
+          tabBarActiveTintColor: colors.primary,
+          tabBarInactiveTintColor: colors.muted,
+
+          tabBarStyle: {
+            backgroundColor: colors.white,
+            borderTopColor: colors.border,
+            height: 65,
+            paddingTop: 8,
+            paddingBottom: 8,
+          },
+
+          tabBarLabelStyle: {
+            fontSize: 12,
+            fontWeight: '600',
+          },
+
+          tabBarIcon: ({ focused, color, size }) => {
+            let iconName: keyof typeof Ionicons.glyphMap;
+
+            if (route.name === 'Home') {
+              iconName = focused
+                ? 'home'
+                : 'home-outline';
+            } else if (route.name === 'Dashboard') {
+              iconName = focused
+                ? 'grid'
+                : 'grid-outline';
+            } else {
+              iconName = focused
+                ? 'alert-circle'
+                : 'alert-circle-outline';
+            }
+
+            return (
+              <Ionicons
+                name={iconName}
+                size={size}
+                color={color}
+              />
+            );
+          },
+        })}
+      >
+        <Tab.Screen
+          name="Home"
+          component={HomeScreen}
+          options={{
+            tabBarLabel: 'Home',
+          }}
+        />
+
+        <Tab.Screen
+          name="Dashboard"
+          component={DashboardScreen}
+          options={{
+            tabBarLabel: 'Dashboard',
+          }}
+        />
+
+        <Tab.Screen
+          name="Emergency"
+          component={EmergencyScreen}
+          options={{
+            tabBarLabel: 'Emergency',
+          }}
+        />
+      </Tab.Navigator>
+    </NavigationContainer>
+  );
+}
+
+export default function App() {
+  const isLoading = useAppStore(
+    (state) => state.isLoading
+  );
+
   const loadUserFromStorage = useAppStore(
     (state) => state.loadUserFromStorage
   );
@@ -29,63 +118,22 @@ function AppContent() {
     loadUserFromStorage();
   }, [loadUserFromStorage]);
 
-  const openDashboard = () => {
-    setCurrentPage('dashboard');
-  };
+  return (
+    <SafeAreaProvider>
+      {isLoading ? (
+        <View style={styles.container}>
+          <ActivityIndicator
+            size="large"
+            color={colors.primary}
+          />
 
-  const openHome = () => {
-    setCurrentPage('home');
-  };
-
-  if (isLoading) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#15966B" />
           <Text style={styles.loadingText}>
             Memuat data pengguna...
           </Text>
         </View>
-      </SafeAreaView>
-    );
-  }
-
-  if (currentPage === 'home') {
-    return (
-      <HomeScreen onOpenDashboard={openDashboard} />
-    );
-  }
-
-  return (
-    <SafeAreaView
-      style={styles.screen}
-      edges={['top', 'left', 'right']}
-    >
-      <Pressable
-        style={({ pressed }) => [
-          styles.backButton,
-          pressed && styles.backButtonPressed,
-        ]}
-        onPress={openHome}
-        accessibilityRole="button"
-        accessibilityLabel="Kembali ke Beranda"
-      >
-        <Text style={styles.backButtonText}>
-          ← Kembali ke Beranda
-        </Text>
-      </Pressable>
-
-      <View style={styles.dashboardContainer}>
-        <Dashboard />
-      </View>
-    </SafeAreaView>
-  );
-}
-
-export default function App() {
-  return (
-    <SafeAreaProvider>
-      <AppContent />
+      ) : (
+        <MainNavigation />
+      )}
     </SafeAreaProvider>
   );
 }
@@ -93,36 +141,15 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7FAF8',
-  },
-  loadingContainer: {
-    flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
+    backgroundColor: colors.background,
   },
+
   loadingText: {
     marginTop: 12,
-    color: '#253B35',
-  },
-  screen: {
-    flex: 1,
-    backgroundColor: '#F7FAF8',
-  },
-  backButton: {
-    backgroundColor: '#E8F5EF',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  backButtonPressed: {
-    opacity: 0.7,
-  },
-  backButtonText: {
-    color: '#15966B',
+    color: colors.dark,
     fontSize: 14,
-    fontWeight: '600',
-  },
-  dashboardContainer: {
-    flex: 1,
   },
 });

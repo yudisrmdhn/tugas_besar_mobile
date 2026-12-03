@@ -1,4 +1,5 @@
- import type { Location, MedicalFacility } from "../types";
+
+import type { Location, MedicalFacility } from "../types";
 
 // Radius rata-rata bumi dalam kilometer
 const EARTH_RADIUS_KM = 6371;
@@ -7,15 +8,6 @@ const EARTH_RADIUS_KM = 6371;
  * Menghitung jarak lurus (great-circle distance) antara dua titik koordinat
  * menggunakan Formulasi Haversine.
  *
- * Rumus:
- * a = sin²(Δlat/2) + cos(lat1) * cos(lat2) * sin²(Δlon/2)
- * c = 2 * atan2(√a, √(1−a))
- * d = R * c
- *
- * @param lat1 Latitude titik 1 (derajat)
- * @param lon1 Longitude titik 1 (derajat)
- * @param lat2 Latitude titik 2 (derajat)
- * @param lon2 Longitude titik 2 (derajat)
  * @returns Jarak dalam kilometer (km)
  */
 export function calculateDistance(
@@ -44,25 +36,30 @@ export function calculateDistance(
 }
 
 /**
- * Format jarak ke format string yang mudah dibaca pengguna:
- * - < 1 km: ditampilkan dalam meter (contoh: "450 m")
- * - >= 1 km: ditampilkan dalam kilometer dengan 2 desimal (contoh: "2.35 km")
+ * Format jarak agar mudah dibaca pengguna:
+ * - Kurang dari 1 km: meter
+ * - 1 km atau lebih: kilometer dengan 2 angka desimal
  */
 export function formatDistance(distanceInKm: number): string {
   if (distanceInKm < 1) {
     const meters = Math.round(distanceInKm * 1000);
     return `${meters} m`;
   }
+
   return `${distanceInKm.toFixed(2)} km`;
 }
 
 /**
- * Menghitung jarak pengguna ke daftar fasilitas medis dan mengurutkannya dari yang terdekat.
+ * Menghitung jarak pengguna ke daftar fasilitas medis
+ * dan mengurutkannya dari yang terdekat.
  */
 export function calculateAndSortFacilities(
   userLocation: Location,
   facilities: MedicalFacility[]
-): (MedicalFacility & { distanceKm: number; formattedDistance: string })[] {
+): (MedicalFacility & {
+  distanceKm: number;
+  formattedDistance: string;
+})[] {
   return facilities
     .map((facility) => {
       const distanceKm = calculateDistance(

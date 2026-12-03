@@ -1,10 +1,10 @@
-
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { CachedData } from '../types/offline.types';
 
 const CACHE_PREFIX = '@sehatsigap_cache:';
 
+// Menyimpan data ke penyimpanan lokal
 export const saveCache = async <T>(
   key: string,
   data: T
@@ -15,9 +15,11 @@ export const saveCache = async <T>(
       savedAt: new Date().toISOString(),
     };
 
+    const jsonData = JSON.stringify(cachedData);
+
     await AsyncStorage.setItem(
       `${CACHE_PREFIX}${key}`,
-      JSON.stringify(cachedData)
+      jsonData
     );
   } catch (error) {
     console.error('Gagal menyimpan cache:', error);
@@ -25,6 +27,7 @@ export const saveCache = async <T>(
   }
 };
 
+// Membaca data dari penyimpanan lokal
 export const getCache = async <T>(
   key: string
 ): Promise<CachedData<T> | null> => {
@@ -33,17 +36,43 @@ export const getCache = async <T>(
       `${CACHE_PREFIX}${key}`
     );
 
-    return storedData
-      ? JSON.parse(storedData) as CachedData<T>
-      : null;
+    if (storedData === null) {
+      return null;
+    }
+
+    const parsedData = JSON.parse(storedData);
+
+    if (
+      !parsedData ||
+      typeof parsedData !== 'object' ||
+      !('data' in parsedData) ||
+      !('savedAt' in parsedData)
+    ) {
+      console.warn('Format cache tidak valid:', key);
+      return null;
+    }
+
+    return parsedData as CachedData<T>;
   } catch (error) {
-    console.error('Gagal membaca cache:', error);
+    console.error(
+      `Gagal membaca cache dengan key ${key}:`,
+      error
+    );
+
     return null;
   }
 };
 
+// Menghapus data dari penyimpanan lokal
 export const deleteCache = async (
   key: string
 ): Promise<void> => {
-  await AsyncStorage.removeItem(`${CACHE_PREFIX}${key}`);
+  try {
+    await AsyncStorage.removeItem(
+      `${CACHE_PREFIX}${key}`
+    );
+  } catch (error) {
+    console.error('Gagal menghapus cache:', error);
+    throw error;
+  }
 };

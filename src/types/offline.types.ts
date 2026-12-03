@@ -1,4 +1,3 @@
-
 export type NetworkStatus = 'online' | 'offline';
 
 export interface OfflineState {

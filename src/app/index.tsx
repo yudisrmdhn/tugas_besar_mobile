@@ -1,5 +1,4 @@
-
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 
 import {
   View,
@@ -13,6 +12,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import MapView from '../components/MapView';
 import EmergencyButton from '../components/EmergencyButton';
+import ConnectionStatus from '../components/ConnectionStatus';
+import OfflineBanner from '../components/OfflineBanner';
+
+import { useAppStore } from '../store/useAppStore';
 import colors from '../constants/colors';
 
 interface HomeScreenProps {
@@ -22,6 +25,34 @@ interface HomeScreenProps {
 export default function HomeScreen({
   onOpenDashboard,
 }: HomeScreenProps) {
+  const networkStatus = useAppStore(
+    (state) => state.networkStatus
+  );
+
+  const initializeNetworkListener = useAppStore(
+    (state) => state.initializeNetworkListener
+  );
+
+  // Memantau perubahan koneksi internet
+  useEffect(() => {
+    let unsubscribe: (() => void) | undefined;
+    let mounted = true;
+
+    initializeNetworkListener().then((stopListening) => {
+      if (mounted) {
+        unsubscribe = stopListening;
+      } else {
+        stopListening();
+      }
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe?.();
+    };
+  }, [initializeNetworkListener]);
+
+  // Konfirmasi permintaan darurat
   const handleEmergency = useCallback(() => {
     Alert.alert(
       'Konfirmasi Darurat',
@@ -64,18 +95,7 @@ export default function HomeScreen({
           </View>
 
           <View style={styles.headerActions}>
-            <View
-              style={styles.statusContainer}
-              accessible={true}
-              accessibilityRole="text"
-              accessibilityLabel="Status aplikasi siap"
-            >
-              <View style={styles.statusDot} />
-
-              <Text style={styles.status}>
-                Siap
-              </Text>
-            </View>
+            <ConnectionStatus status={networkStatus} />
 
             {onOpenDashboard && (
               <Pressable
@@ -94,6 +114,11 @@ export default function HomeScreen({
             )}
           </View>
         </View>
+
+        {/* OFFLINE WARNING */}
+        <OfflineBanner
+          visible={networkStatus === 'offline'}
+        />
 
         {/* MAP */}
         <View style={styles.mapContainer}>
@@ -133,7 +158,6 @@ const styles = StyleSheet.create({
     gap: 14,
   },
 
-  // HEADER
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -165,31 +189,6 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
 
-  // STATUS
-  statusContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.paleGreen,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 20,
-    flexShrink: 0,
-  },
-
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: colors.primary,
-    marginRight: 5,
-  },
-
-  status: {
-    color: colors.primary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-
   // DASHBOARD BUTTON
   dashboardButton: {
     backgroundColor: colors.primary,
@@ -216,7 +215,6 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
 
-  // FOOTER
   footer: {
     gap: 10,
     paddingBottom: 12,

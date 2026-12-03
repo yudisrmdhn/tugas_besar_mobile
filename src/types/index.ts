@@ -1,3 +1,5 @@
+// Role pengguna aplikasi
+export type UserRole = 'victim' | 'first_responder' | 'admin';
 
 export interface Location {
   latitude: number;
@@ -13,6 +15,7 @@ export interface Location {
 
 export type FacilityType = 'hospital' | 'ambulance' | 'clinic';
 
+// Data fasilitas kesehatan
 export interface MedicalFacility {
   id: string;
   name: string;
@@ -31,6 +34,7 @@ export interface User {
   email?: string;
   bloodType?: string;
   emergencyContact?: string;
+  role?: UserRole;
 }
 
 export interface AuthData {
@@ -43,6 +47,7 @@ export interface UserCredentials {
   password: string;
 }
 
+// Status keadaan darurat
 export type EmergencyStatus =
   | 'idle'
   | 'pending'
@@ -62,4 +67,11 @@ export interface EmergencyRequest {
   description?: string;
   assignedAmbulanceId?: string;
   nearestHospitalId?: string;
+}
+
+// Data kontak darurat
+export interface EmergencyContact {
+  id: string;
+  name: string;
+  phone: string;
 }

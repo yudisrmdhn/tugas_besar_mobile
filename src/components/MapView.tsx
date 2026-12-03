@@ -1,4 +1,3 @@
-
 import React, {
   memo,
   useMemo,
@@ -12,7 +11,7 @@ import {
 } from 'react-native';
 
 import MapViewNative, {
-  Region,
+  type Region,
 } from 'react-native-maps';
 
 import CustomMarker from './CustomMarker';
@@ -109,15 +108,10 @@ function MapView({ currentLocation }: MapViewProps) {
           type="user"
         />
 
-        {/* Marker rumah sakit */}
         {hospitalMarkers}
-
-        {/* Marker ambulans */}
         {ambulanceMarkers}
-
       </MapViewNative>
 
-      {/* Label peta */}
       <View
         style={styles.mapLabel}
         accessible={true}

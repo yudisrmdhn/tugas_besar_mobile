@@ -1,6 +1,6 @@
-
 import * as SecureStore from 'expo-secure-store';
 
+// Key penyimpanan data sensitif
 export const SECURE_KEYS = {
   USER_DATA: 'user_data',
   AUTH_TOKEN: 'auth_token',
@@ -8,6 +8,7 @@ export const SECURE_KEYS = {
   USER_CREDENTIALS: 'user_credentials',
 } as const;
 
+// Menyimpan data secara aman
 export const saveSecureData = async (
   key: string,
   value: string
@@ -20,6 +21,7 @@ export const saveSecureData = async (
   }
 };
 
+// Mengambil data
 export const getSecureData = async (
   key: string
 ): Promise<string | null> => {
@@ -31,6 +33,7 @@ export const getSecureData = async (
   }
 };
 
+// Menghapus data
 export const deleteSecureData = async (
   key: string
 ): Promise<void> => {
