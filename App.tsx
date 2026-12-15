@@ -1,31 +1,42 @@
-import { useEffect } from 'react';
+
+import React, {
+  useState,
+  useCallback,
+  useEffect,
+} from 'react';
 
 import {
   View,
-  Text,
   ActivityIndicator,
   StyleSheet,
 } from 'react-native';
 
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+
 import {
   NavigationContainer,
 } from '@react-navigation/native';
+
 import {
   createBottomTabNavigator,
 } from '@react-navigation/bottom-tabs';
 
 import { Ionicons } from '@expo/vector-icons';
 
-import { useAppStore } from './src/store/useAppStore';
+import SplashScreen from './src/app/splash';
+import LoginScreen from './src/app/login';
+import RegisterScreen from './src/app/register';
 
 import HomeScreen from './src/app/index';
 import DashboardScreen from './src/app/dashboard';
 import EmergencyScreen from './src/app/emergency';
 
 import colors from './src/constants/colors';
+import { supabase } from './src/services/supabase';
 
 const Tab = createBottomTabNavigator();
+
+type AuthScreen = 'splash' | 'login' | 'register' | 'main';
 
 function MainNavigation() {
   return (
@@ -80,25 +91,19 @@ function MainNavigation() {
         <Tab.Screen
           name="Home"
           component={HomeScreen}
-          options={{
-            tabBarLabel: 'Home',
-          }}
+          options={{ tabBarLabel: 'Home' }}
         />
 
         <Tab.Screen
           name="Dashboard"
           component={DashboardScreen}
-          options={{
-            tabBarLabel: 'Dashboard',
-          }}
+          options={{ tabBarLabel: 'Dashboard' }}
         />
 
         <Tab.Screen
           name="Emergency"
           component={EmergencyScreen}
-          options={{
-            tabBarLabel: 'Emergency',
-          }}
+          options={{ tabBarLabel: 'Emergency' }}
         />
       </Tab.Navigator>
     </NavigationContainer>
@@ -106,50 +111,69 @@ function MainNavigation() {
 }
 
 export default function App() {
-  const isLoading = useAppStore(
-    (state) => state.isLoading
-  );
+  const [screen, setScreen] = useState<AuthScreen>('splash');
 
-  const loadUserFromStorage = useAppStore(
-    (state) => state.loadUserFromStorage
-  );
+  // Saat pengguna membuka aplikasi, tampilkan Login
+  // setelah Splash selesai.
+  const handleSplashFinish = useCallback(async () => {
+    setScreen('login');
+  }, []);
 
+  // Berpindah ke halaman Register
+  const openRegister = useCallback(() => {
+    setScreen('register');
+  }, []);
+
+  // Kembali ke Login
+  const openLogin = useCallback(() => {
+    setScreen('login');
+  }, []);
+
+  // Dipanggil setelah pengguna menekan OK
+  // pada notifikasi Login Berhasil.
+  const handleLoginSuccess = useCallback(() => {
+    setScreen('main');
+  }, []);
+
+  // Memantau logout dari Dashboard
   useEffect(() => {
-    loadUserFromStorage();
-  }, [loadUserFromStorage]);
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        setScreen('login');
+      }
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, []);
 
   return (
     <SafeAreaProvider>
-      {isLoading ? (
-        <View style={styles.container}>
-          <ActivityIndicator
-            size="large"
-            color={colors.primary}
-          />
+      {screen === 'splash' && (
+        <SplashScreen
+          onFinish={handleSplashFinish}
+        />
+      )}
 
-          <Text style={styles.loadingText}>
-            Memuat data pengguna...
-          </Text>
-        </View>
-      ) : (
+      {screen === 'login' && (
+        <LoginScreen
+          onRegister={openRegister}
+          onLoginSuccess={handleLoginSuccess}
+        />
+      )}
+
+      {screen === 'register' && (
+        <RegisterScreen
+          onLogin={openLogin}
+        />
+      )}
+
+      {screen === 'main' && (
         <MainNavigation />
       )}
     </SafeAreaProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-    backgroundColor: colors.background,
-  },
-
-  loadingText: {
-    marginTop: 12,
-    color: colors.dark,
-    fontSize: 14,
-  },
-});

@@ -1,3 +1,4 @@
+
 import React, {
   useCallback,
   useEffect,
@@ -12,6 +13,7 @@ import {
   ScrollView,
   Pressable,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -26,6 +28,7 @@ import DocumentStatus from '../components/DocumentStatus';
 import { useAppStore } from '../store/useAppStore';
 import colors from '../constants/colors';
 import type { MedicalFacility } from '../types';
+import { supabase } from '../services/supabase';
 
 type FacilityFilter = 'all' | 'hospital' | 'clinic' | 'pharmacy';
 
@@ -69,8 +72,11 @@ const normalizeFacilityType = (type?: string): string => {
 
 export default function DashboardScreen() {
   const [search, setSearch] = useState('');
+
   const [activeFilter, setActiveFilter] =
     useState<FacilityFilter>('all');
+
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   // Mengambil data dari Zustand Store
   const networkStatus = useAppStore(
@@ -104,6 +110,65 @@ export default function DashboardScreen() {
     },
     []
   );
+
+  // Handler Logout
+  const handleLogout = () => {
+    if (isLoggingOut) return;
+
+    Alert.alert(
+      'Konfirmasi Logout',
+      'Apakah kamu yakin ingin keluar dari akun?',
+      [
+        {
+          text: 'Batal',
+          style: 'cancel',
+        },
+        {
+          text: 'Logout',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setIsLoggingOut(true);
+
+              const { error } = await supabase.auth.signOut();
+
+              if (error) {
+                Alert.alert(
+                  'Logout Gagal',
+                  error.message
+                );
+                return;
+              }
+
+              Alert.alert(
+                'Logout Berhasil',
+                'Kamu telah berhasil keluar dari akun SehatSigap.',
+                [
+                  {
+                    text: 'OK',
+                  },
+                ],
+                {
+                  cancelable: false,
+                }
+              );
+            } catch (error: any) {
+              Alert.alert(
+                'Logout Gagal',
+                error.message ||
+                  'Terjadi kesalahan saat logout.'
+              );
+            } finally {
+              setIsLoggingOut(false);
+            }
+          },
+        },
+      ],
+      {
+        cancelable: true,
+      }
+    );
+  };
 
   // Inisialisasi koneksi dan data fasilitas
   useEffect(() => {
@@ -378,6 +443,31 @@ export default function DashboardScreen() {
           </Text>
         </View>
 
+        {/* LOGOUT BUTTON */}
+        <Pressable
+          onPress={handleLogout}
+          disabled={isLoggingOut}
+          accessibilityRole="button"
+          style={[
+            styles.logoutButton,
+            isLoggingOut && styles.logoutDisabled,
+          ]}
+        >
+          {isLoggingOut ? (
+            <ActivityIndicator color="#E5484D" />
+          ) : (
+            <>
+              <Text style={styles.logoutIcon}>
+                ↪
+              </Text>
+
+              <Text style={styles.logoutText}>
+                Logout
+              </Text>
+            </>
+          )}
+        </Pressable>
+
         {/* FOOTER */}
         <Text style={styles.footer}>
           SehatSigap © 2026
@@ -601,6 +691,33 @@ const styles = StyleSheet.create({
     color: colors.dark,
     lineHeight: 17,
     marginTop: 5,
+  },
+
+  logoutButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FEECEC',
+    padding: 14,
+    borderRadius: 12,
+    marginTop: 5,
+  },
+
+  logoutDisabled: {
+    opacity: 0.6,
+  },
+
+  logoutIcon: {
+    fontSize: 21,
+    color: '#E5484D',
+    marginRight: 8,
+    fontWeight: 'bold',
+  },
+
+  logoutText: {
+    color: '#E5484D',
+    fontWeight: '700',
+    fontSize: 14,
   },
 
   footer: {
