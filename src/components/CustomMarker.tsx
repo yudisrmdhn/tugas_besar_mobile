@@ -1,4 +1,3 @@
-
 import React, { memo } from 'react';
 
 import {
@@ -12,14 +11,28 @@ import { Marker } from 'react-native-maps';
 import type { Location } from '../types';
 import colors from '../constants/colors';
 
+type MarkerType =
+  | 'user'
+  | 'hospital'
+  | 'clinic'
+  | 'pharmacy'
+  | 'ambulance';
+
 interface CustomMarkerProps {
   coordinate: Location;
   title: string;
-  type: 'user' | 'hospital' | 'ambulance';
+  type: MarkerType;
 }
 
-// Konfigurasi tampilan setiap jenis marker
-const markerConfig = {
+// Konfigurasi ikon dan warna setiap marker.
+const markerConfig: Record<
+  MarkerType,
+  {
+    symbol: string;
+    label: string;
+    color: string;
+  }
+> = {
   user: {
     symbol: '●',
     label: 'Lokasi Pengguna',
@@ -29,6 +42,18 @@ const markerConfig = {
   hospital: {
     symbol: '+',
     label: 'Rumah Sakit',
+    color: colors.emergency,
+  },
+
+  clinic: {
+    symbol: 'C',
+    label: 'Klinik',
+    color: colors.blue,
+  },
+
+  pharmacy: {
+    symbol: 'Rx',
+    label: 'Apotek',
     color: colors.primary,
   },
 
@@ -48,13 +73,16 @@ function CustomMarker({
 
   return (
     <Marker
-      coordinate={coordinate}
+      coordinate={{
+        latitude: Number(coordinate.latitude),
+        longitude: Number(coordinate.longitude),
+      }}
       title={title}
       description={config.label}
       tracksViewChanges={false}
     >
       <View
-        accessible={true}
+        accessible
         accessibilityRole="image"
         accessibilityLabel={`${config.label}: ${title}`}
         style={[
@@ -70,7 +98,6 @@ function CustomMarker({
   );
 }
 
-// Mencegah render ulang jika props tidak berubah
 export default memo(CustomMarker);
 
 const styles = StyleSheet.create({
@@ -88,7 +115,7 @@ const styles = StyleSheet.create({
   symbol: {
     color: colors.white,
     fontWeight: 'bold',
-    fontSize: 17,
+    fontSize: 16,
     textAlign: 'center',
   },
 });

@@ -1,4 +1,3 @@
-
 import React, { memo } from 'react';
 import {
   View,
@@ -15,19 +14,28 @@ interface SecurityStatusProps {
 function SecurityStatus({
   isSecure = true,
 }: SecurityStatusProps) {
+  const statusText = isSecure
+    ? 'Aktif'
+    : 'Tidak aktif';
+
+  const description = isSecure
+    ? 'Data sensitif disimpan melalui SecureStore.'
+    : 'Penyimpanan aman belum tersedia.';
+
   return (
     <View
       style={styles.container}
       accessible
       accessibilityRole="text"
-      accessibilityLabel={
-        isSecure
-          ? 'Keamanan penyimpanan aktif'
-          : 'Keamanan penyimpanan belum tersedia'
-      }
+      accessibilityLabel={`Keamanan Data. ${description} Status ${statusText}`}
     >
       <View style={styles.iconContainer}>
-        <Text style={styles.icon}>🔒</Text>
+        <Text
+          style={styles.icon}
+          accessible={false}
+        >
+          🔒
+        </Text>
       </View>
 
       <View style={styles.content}>
@@ -36,9 +44,7 @@ function SecurityStatus({
         </Text>
 
         <Text style={styles.description}>
-          {isSecure
-            ? 'Data sensitif disimpan melalui SecureStore.'
-            : 'Penyimpanan aman belum tersedia.'}
+          {description}
         </Text>
       </View>
 
@@ -48,15 +54,20 @@ function SecurityStatus({
           isSecure ? styles.active : styles.inactive,
         ]}
       >
-        <Text style={styles.badgeText}>
-          {isSecure ? 'Aktif' : 'Tidak aktif'}
+        <Text
+          style={[
+            styles.badgeText,
+            isSecure
+              ? styles.activeText
+              : styles.inactiveText,
+          ]}
+        >
+          {statusText}
         </Text>
       </View>
     </View>
   );
 }
-
-export default memo(SecurityStatus);
 
 const styles = StyleSheet.create({
   container: {
@@ -107,6 +118,13 @@ const styles = StyleSheet.create({
   badgeText: {
     fontSize: 11,
     fontWeight: '600',
+  },
+  activeText: {
     color: colors.primary,
   },
+  inactiveText: {
+    color: '#DC2626',
+  },
 });
+
+export default memo(SecurityStatus);

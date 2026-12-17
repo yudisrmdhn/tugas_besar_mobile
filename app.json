@@ -1,11 +1,10 @@
-
 {
   "expo": {
     "name": "SehatSigap",
     "slug": "sehatsigap",
     "version": "1.0.0",
     "jsEngine": "hermes",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {

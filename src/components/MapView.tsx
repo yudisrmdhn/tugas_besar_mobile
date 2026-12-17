@@ -17,76 +17,90 @@ import MapViewNative, {
 import CustomMarker from './CustomMarker';
 import colors from '../constants/colors';
 import type { Location } from '../types';
+import { useAppStore } from '../store/useAppStore';
 
 interface MapViewProps {
   currentLocation?: Location | null;
 }
+
+type FacilityMarkerType = 'hospital' | 'clinic' | 'pharmacy';
 
 const DEFAULT_LOCATION: Location = {
   latitude: -7.9797,
   longitude: 112.6304,
 };
 
-// Data rumah sakit sementara
-const HOSPITALS: Location[] = [
-  {
-    latitude: -7.9818,
-    longitude: 112.6295,
-  },
-];
-
-// Data ambulans sementara
-const AMBULANCES: Location[] = [
-  {
-    latitude: -7.9778,
-    longitude: 112.6320,
-  },
-];
-
 function MapView({ currentLocation }: MapViewProps) {
+  const facilities = useAppStore(
+    (state) => state.facilities
+  );
+
   const userLocation = currentLocation ?? DEFAULT_LOCATION;
 
   const initialRegion = useMemo<Region>(
     () => ({
       latitude: userLocation.latitude,
       longitude: userLocation.longitude,
-      latitudeDelta: 0.015,
-      longitudeDelta: 0.015,
+      latitudeDelta: 0.04,
+      longitudeDelta: 0.04,
     }),
     [userLocation.latitude, userLocation.longitude]
   );
 
-  // Marker rumah sakit
-  const hospitalMarkers = useMemo(
+  // Hanya fasilitas yang memiliki koordinat valid ditampilkan.
+  const facilitiesWithCoordinates = useMemo(
     () =>
-      HOSPITALS.map((hospital, index) => (
-        <CustomMarker
-          key={`hospital-${index}`}
-          coordinate={hospital}
-          title={`Rumah Sakit ${index + 1}`}
-          type="hospital"
-        />
-      )),
-    []
+      facilities.filter((facility) => {
+        const latitude = Number(facility.coordinate?.latitude);
+        const longitude = Number(facility.coordinate?.longitude);
+
+        return (
+          Number.isFinite(latitude) &&
+          Number.isFinite(longitude) &&
+          latitude !== 0 &&
+          longitude !== 0 &&
+          latitude >= -90 &&
+          latitude <= 90 &&
+          longitude >= -180 &&
+          longitude <= 180
+        );
+      }),
+    [facilities]
   );
 
-  // Marker ambulans
-  const ambulanceMarkers = useMemo(
+  // Membuat marker berdasarkan kategori fasilitas.
+  const facilityMarkers = useMemo(
     () =>
-      AMBULANCES.map((ambulance, index) => (
-        <CustomMarker
-          key={`ambulance-${index}`}
-          coordinate={ambulance}
-          title={`Ambulans ${index + 1}`}
-          type="ambulance"
-        />
-      )),
-    []
+      facilitiesWithCoordinates.map((facility) => {
+        const markerType: FacilityMarkerType =
+          facility.type === 'hospital'
+            ? 'hospital'
+            : facility.type === 'clinic'
+              ? 'clinic'
+              : 'pharmacy';
+
+        return (
+          <CustomMarker
+            key={facility.id}
+            coordinate={{
+              latitude: Number(facility.coordinate.latitude),
+              longitude: Number(facility.coordinate.longitude),
+            }}
+            title={facility.name}
+            type={markerType}
+          />
+        );
+      }),
+    [facilitiesWithCoordinates]
   );
 
   const handleMapReady = useCallback(() => {
     console.log('Peta SehatSigap siap digunakan');
-  }, []);
+    console.log(
+      'Jumlah fasilitas dengan koordinat:',
+      facilitiesWithCoordinates.length
+    );
+  }, [facilitiesWithCoordinates.length]);
 
   return (
     <View style={styles.container}>
@@ -101,25 +115,29 @@ function MapView({ currentLocation }: MapViewProps) {
         onMapReady={handleMapReady}
         accessibilityLabel="Peta lokasi SehatSigap"
       >
-        {/* Lokasi pengguna */}
+        {/* Marker lokasi pengguna */}
         <CustomMarker
           coordinate={userLocation}
           title="Lokasi Pengguna"
           type="user"
         />
 
-        {hospitalMarkers}
-        {ambulanceMarkers}
+        {/* Marker fasilitas kesehatan dari Supabase */}
+        {facilityMarkers}
       </MapViewNative>
 
       <View
         style={styles.mapLabel}
-        accessible={true}
+        accessible
         accessibilityRole="text"
         accessibilityLabel="Lokasi Darurat SehatSigap"
       >
         <Text style={styles.mapLabelText}>
           Lokasi Darurat SehatSigap
+        </Text>
+
+        <Text style={styles.mapCount}>
+          {facilitiesWithCoordinates.length} fasilitas tersedia
         </Text>
       </View>
     </View>
@@ -155,5 +173,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     textAlign: 'center',
+  },
+
+  mapCount: {
+    color: colors.dark,
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: 4,
   },
 });

@@ -1,5 +1,9 @@
 import React, { memo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../constants/colors';
 
@@ -10,38 +14,57 @@ interface PermissionStatusProps {
 function PermissionStatus({
   isGranted = false,
 }: PermissionStatusProps) {
+  const statusText = isGranted
+    ? 'Aktif'
+    : 'Belum Aktif';
+
+  const description = isGranted
+    ? 'Akses lokasi telah diberikan'
+    : 'Akses lokasi belum diberikan';
+
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      accessible
+      accessibilityRole="text"
+      accessibilityLabel={`Izin Lokasi. ${description}. Status ${statusText}`}
+    >
       <View style={styles.iconContainer}>
         <Ionicons
           name="location"
           size={22}
           color={colors.primary}
+          accessible={false}
         />
       </View>
 
       <View style={styles.info}>
-        <Text style={styles.title}>Izin Lokasi</Text>
+        <Text style={styles.title}>
+          Izin Lokasi
+        </Text>
+
         <Text style={styles.description}>
-          {isGranted
-            ? 'Akses lokasi telah diberikan'
-            : 'Akses lokasi belum diberikan'}
+          {description}
         </Text>
       </View>
 
       <View
         style={[
           styles.badge,
-          isGranted ? styles.activeBadge : styles.inactiveBadge,
+          isGranted
+            ? styles.activeBadge
+            : styles.inactiveBadge,
         ]}
       >
         <Text
           style={[
             styles.badgeText,
-            isGranted ? styles.activeText : styles.inactiveText,
+            isGranted
+              ? styles.activeText
+              : styles.inactiveText,
           ]}
         >
-          {isGranted ? 'Aktif' : 'Belum Aktif'}
+          {statusText}
         </Text>
       </View>
     </View>

@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 
 import {
   View,
@@ -7,13 +7,25 @@ import {
   Pressable,
   Alert,
   ScrollView,
+  useWindowDimensions,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  Easing,
+} from 'react-native-reanimated';
+
 import { useAppStore } from '../store/useAppStore';
+import { supabase } from '../services/supabase';
+import { getLatestEmergencyRequest } from '../services/emergencyService';
+
 import ConnectionStatus from '../components/ConnectionStatus';
 import OfflineBanner from '../components/OfflineBanner';
+
 import colors from '../constants/colors';
 
 interface EmergencyScreenProps {
@@ -23,13 +35,121 @@ interface EmergencyScreenProps {
 export default function EmergencyScreen({
   onBack,
 }: EmergencyScreenProps) {
-  const emergency = useAppStore(
-    (state) => state.emergency
-  );
+  // ==========================================
+  // STORE
+  // ==========================================
 
-  const networkStatus = useAppStore(
-    (state) => state.networkStatus
-  );
+  const emergency = useAppStore((state) => state.emergency);
+  const setEmergency = useAppStore((state) => state.setEmergency);
+  const networkStatus = useAppStore((state) => state.networkStatus);
+
+  // ==========================================
+  // RESPONSIVE LAYOUT
+  // ==========================================
+
+  const { width, height } = useWindowDimensions();
+
+  const isTablet = width >= 768;
+  const isLandscape = width > height;
+
+  // ==========================================
+  // ANIMATION
+  // ==========================================
+
+  const scale = useSharedValue(1);
+
+  const animatedButtonStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
+  const handlePressIn = useCallback(() => {
+    scale.value = withTiming(0.96, {
+      duration: 120,
+      easing: Easing.out(Easing.ease),
+    });
+  }, [scale]);
+
+  const handlePressOut = useCallback(() => {
+    scale.value = withTiming(1, {
+      duration: 180,
+      easing: Easing.out(Easing.ease),
+    });
+  }, [scale]);
+
+  // ==========================================
+  // LOAD EMERGENCY FROM SUPABASE
+  // ==========================================
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadLatestEmergency = async () => {
+      try {
+        // Pastikan pengguna masih memiliki sesi login
+        const {
+          data: { session },
+          error,
+        } = await supabase.auth.getSession();
+
+        if (error) {
+          throw error;
+        }
+
+        if (!session) {
+          if (isMounted) {
+            setEmergency(null);
+          }
+          return;
+        }
+
+        // Ambil permintaan terakhir milik pengguna login
+        const latestEmergency = await getLatestEmergencyRequest();
+
+        if (isMounted) {
+          setEmergency(latestEmergency);
+        }
+      } catch (error) {
+        console.error(
+          'Gagal memuat permintaan darurat:',
+          error
+        );
+      }
+    };
+
+    // Muat data ketika halaman pertama kali dibuka
+    if (networkStatus === 'online') {
+      loadLatestEmergency();
+    }
+
+    // Pantau perubahan autentikasi Supabase
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_IN' && session) {
+        // Jalankan setelah callback autentikasi selesai
+        Promise.resolve().then(() => {
+          if (isMounted) {
+            return loadLatestEmergency();
+          }
+        });
+      }
+
+      if (event === 'SIGNED_OUT') {
+        if (isMounted) {
+          setEmergency(null);
+        }
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
+  }, [networkStatus, setEmergency]);
+
+  // ==========================================
+  // EMERGENCY CONFIRMATION
+  // ==========================================
 
   const handleEmergency = useCallback(() => {
     Alert.alert(
@@ -53,6 +173,10 @@ export default function EmergencyScreen({
       ]
     );
   }, []);
+
+  // ==========================================
+  // STATUS LABEL
+  // ==========================================
 
   const getStatusLabel = (status: string) => {
     switch (status) {
@@ -85,6 +209,10 @@ export default function EmergencyScreen({
     }
   };
 
+  // ==========================================
+  // STATUS COLOR
+  // ==========================================
+
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'pending':
@@ -107,204 +235,240 @@ export default function EmergencyScreen({
     }
   };
 
+  const statusColor = emergency
+    ? getStatusColor(emergency.status)
+    : colors.muted;
+
+  // ==========================================
+  // RENDER
+  // ==========================================
+
   return (
     <SafeAreaView
       style={styles.safeArea}
       edges={['top', 'left', 'right']}
     >
       <ScrollView
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[
+          styles.container,
+          {
+            paddingHorizontal: isTablet ? 40 : 20,
+            alignItems: 'center',
+          },
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        {/* BACK BUTTON */}
-        <Pressable
-          style={styles.backButton}
-          onPress={onBack}
-          accessibilityRole="button"
-          accessibilityLabel="Kembali ke beranda"
+        <View
+          style={[
+            styles.content,
+            {
+              width: '100%',
+              maxWidth: isTablet ? 850 : 600,
+              gap: isLandscape ? 14 : 20,
+            },
+          ]}
         >
-          <Text style={styles.backText}>
-            ← Kembali ke Beranda
-          </Text>
-        </Pressable>
+          {/* BACK BUTTON */}
 
-        {/* HEADER */}
-        <View style={styles.header}>
-          <View style={styles.headerContent}>
-            <Text style={styles.title}>
-              Bantuan Darurat
+          {onBack && (
+            <Pressable
+              style={styles.backButton}
+              onPress={onBack}
+              accessibilityRole="button"
+              accessibilityLabel="Kembali ke beranda"
+              hitSlop={8}
+            >
+              <Text style={styles.backText}>
+                ← Kembali ke Beranda
+              </Text>
+            </Pressable>
+          )}
+
+          {/* HEADER */}
+
+          <View style={styles.header}>
+            <View style={styles.headerContent}>
+              <Text
+                style={[
+                  styles.title,
+                  { fontSize: isTablet ? 32 : 28 },
+                ]}
+              >
+                Bantuan Darurat
+              </Text>
+
+              <Text style={styles.subtitle}>
+                SehatSigap Emergency Response System
+              </Text>
+            </View>
+
+            <ConnectionStatus status={networkStatus} />
+          </View>
+
+          {/* OFFLINE WARNING */}
+
+          <OfflineBanner visible={networkStatus === 'offline'} />
+
+          {/* WARNING CARD */}
+
+          <View style={styles.warningCard}>
+            <Text style={styles.warningIcon}>!</Text>
+
+            <Text style={styles.warningTitle}>
+              Apakah kamu dalam keadaan darurat?
             </Text>
 
-            <Text style={styles.subtitle}>
-              SehatSigap Emergency Response System
+            <Text style={styles.warningDescription}>
+              Gunakan fitur ini apabila kamu membutuhkan
+              bantuan medis segera.
             </Text>
           </View>
 
-          <ConnectionStatus status={networkStatus} />
-        </View>
+          {/* EMERGENCY STATUS */}
 
-        {/* OFFLINE WARNING */}
-        <OfflineBanner
-          visible={networkStatus === 'offline'}
-        />
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>
+              Status Permintaan
+            </Text>
 
-        {/* WARNING CARD */}
-        <View style={styles.warningCard}>
-          <Text style={styles.warningIcon}>
-            !
-          </Text>
-
-          <Text style={styles.warningTitle}>
-            Apakah kamu dalam keadaan darurat?
-          </Text>
-
-          <Text style={styles.warningDescription}>
-            Gunakan fitur ini apabila kamu membutuhkan
-            bantuan medis segera.
-          </Text>
-        </View>
-
-        {/* EMERGENCY STATUS */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>
-            Status Permintaan
-          </Text>
-
-          {emergency ? (
-            <>
-              <View
-                style={[
-                  styles.statusBadge,
-                  {
-                    backgroundColor:
-                      `${getStatusColor(emergency.status)}20`,
-                  },
-                ]}
-              >
+            {emergency ? (
+              <>
                 <View
                   style={[
-                    styles.statusDot,
+                    styles.statusBadge,
                     {
-                      backgroundColor:
-                        getStatusColor(emergency.status),
+                      backgroundColor: `${statusColor}20`,
                     },
                   ]}
-                />
-
-                <Text
-                  style={[
-                    styles.statusText,
-                    {
-                      color: getStatusColor(emergency.status),
-                    },
-                  ]}
+                  accessibilityRole="text"
+                  accessibilityLabel={`Status permintaan: ${getStatusLabel(
+                    emergency.status
+                  )}`}
                 >
-                  {getStatusLabel(emergency.status)}
+                  <View
+                    style={[
+                      styles.statusDot,
+                      { backgroundColor: statusColor },
+                    ]}
+                  />
+
+                  <Text
+                    style={[
+                      styles.statusText,
+                      { color: statusColor },
+                    ]}
+                  >
+                    {getStatusLabel(emergency.status)}
+                  </Text>
+                </View>
+
+                <View style={styles.divider} />
+
+                <Text style={styles.label}>
+                  ID Permintaan
+                </Text>
+
+                <Text style={styles.value}>
+                  {emergency.id}
+                </Text>
+
+                <Text style={styles.label}>
+                  Waktu Permintaan
+                </Text>
+
+                <Text style={styles.value}>
+                  {new Date(emergency.createdAt).toLocaleString('id-ID')}
+                </Text>
+
+                <Text style={styles.label}>
+                  Lokasi Pengguna
+                </Text>
+
+                <Text style={styles.value}>
+                  Latitude: {emergency.location.latitude}
+                </Text>
+
+                <Text style={styles.value}>
+                  Longitude: {emergency.location.longitude}
+                </Text>
+              </>
+            ) : (
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyTitle}>
+                  Belum Ada Permintaan Darurat
+                </Text>
+
+                <Text style={styles.emptyDescription}>
+                  Saat ini belum terdapat permintaan bantuan
+                  medis yang tercatat.
                 </Text>
               </View>
+            )}
+          </View>
 
-              <View style={styles.divider} />
+          {/* INFORMATION */}
 
-              <Text style={styles.label}>
-                ID Permintaan
-              </Text>
-
-              <Text style={styles.value}>
-                {emergency.id}
-              </Text>
-
-              <Text style={styles.label}>
-                Waktu Permintaan
-              </Text>
-
-              <Text style={styles.value}>
-                {new Date(emergency.createdAt).toLocaleString('id-ID')}
-              </Text>
-
-              <Text style={styles.label}>
-                Lokasi Pengguna
-              </Text>
-
-              <Text style={styles.value}>
-                Latitude: {emergency.location.latitude}
-              </Text>
-
-              <Text style={styles.value}>
-                Longitude: {emergency.location.longitude}
-              </Text>
-            </>
-          ) : (
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyTitle}>
-                Belum Ada Permintaan Darurat
-              </Text>
-
-              <Text style={styles.emptyDescription}>
-                Saat ini belum terdapat permintaan bantuan
-                medis yang tercatat.
-              </Text>
-            </View>
-          )}
-        </View>
-
-        {/* INFORMATION (anggota 1) */}
-        <View style={styles.informationCard}>
-          <Text style={styles.informationTitle}>
-            Informasi
-          </Text>
-
-          <Text style={styles.informationText}>
-            Pastikan kamu berada di lokasi yang aman.
-            Sistem akan membutuhkan informasi lokasi
-            untuk membantu proses penanganan darurat.
-          </Text>
-        </View>
-
-        {/* INFORMATION (anggota 2) */}
-        <View style={styles.infoCard}>
-          <Text style={styles.infoTitle}>
-            Informasi
-          </Text>
-
-          <Text style={styles.infoDescription}>
-            Halaman ini menampilkan informasi dan status
-            permintaan bantuan darurat yang tersimpan
-            dalam sistem SehatSigap.
-          </Text>
-        </View>
-
-        {/* EMERGENCY BUTTON */}
-        <View style={styles.actionContainer}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.emergencyButton,
-              pressed && styles.buttonPressed,
-            ]}
-            onPress={handleEmergency}
-            accessibilityRole="button"
-            accessibilityLabel="Minta bantuan darurat"
-          >
-            <Text style={styles.emergencyIcon}>
-              !
+          <View style={styles.informationCard}>
+            <Text style={styles.informationTitle}>
+              Informasi
             </Text>
 
-            <Text style={styles.emergencyTitle}>
-              MINTA BANTUAN
+            <Text style={styles.informationText}>
+              Pastikan kamu berada di lokasi yang aman.
+              Sistem membutuhkan informasi lokasi untuk
+              membantu proses penanganan darurat. Halaman
+              ini menampilkan status permintaan bantuan
+              yang tersimpan dalam sistem SehatSigap.
             </Text>
+          </View>
 
-            <Text style={styles.emergencyDescription}>
-              Tekan untuk mengonfirmasi keadaan darurat
+          {/* EMERGENCY BUTTON */}
+
+          <View style={styles.actionContainer}>
+            <Animated.View
+              style={[
+                styles.animatedButtonWrapper,
+                animatedButtonStyle,
+              ]}
+            >
+              <Pressable
+                style={({ pressed }) => [
+                  styles.emergencyButton,
+                  pressed && styles.buttonPressed,
+                ]}
+                onPress={handleEmergency}
+                onPressIn={handlePressIn}
+                onPressOut={handlePressOut}
+                accessibilityRole="button"
+                accessibilityLabel="Minta bantuan darurat"
+                accessibilityHint="Tekan untuk mengonfirmasi permintaan bantuan darurat"
+                hitSlop={8}
+              >
+                <Text style={styles.emergencyIcon}>!</Text>
+
+                <Text style={styles.emergencyTitle}>
+                  MINTA BANTUAN
+                </Text>
+
+                <Text style={styles.emergencyDescription}>
+                  Tekan untuk mengonfirmasi keadaan darurat
+                </Text>
+              </Pressable>
+            </Animated.View>
+
+            <Text style={styles.disclaimer}>
+              Gunakan fitur ini hanya untuk keadaan darurat.
             </Text>
-          </Pressable>
-
-          <Text style={styles.disclaimer}>
-            Gunakan fitur ini hanya untuk keadaan darurat.
-          </Text>
+          </View>
         </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
+
+// ==========================================
+// STYLES
+// ==========================================
 
 const styles = StyleSheet.create({
   safeArea: {
@@ -313,9 +477,13 @@ const styles = StyleSheet.create({
   },
 
   container: {
-    padding: 20,
-    gap: 20,
+    flexGrow: 1,
+    paddingVertical: 20,
     paddingBottom: 32,
+  },
+
+  content: {
+    alignSelf: 'center',
   },
 
   backButton: {
@@ -342,7 +510,6 @@ const styles = StyleSheet.create({
 
   title: {
     color: colors.dark,
-    fontSize: 28,
     fontWeight: 'bold',
   },
 
@@ -476,28 +643,13 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
 
-  infoCard: {
-    backgroundColor: colors.paleGreen,
-    borderRadius: 14,
-    padding: 16,
-    gap: 8,
-  },
-
-  infoTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.dark,
-  },
-
-  infoDescription: {
-    fontSize: 12,
-    color: colors.dark,
-    lineHeight: 19,
-  },
-
   actionContainer: {
     gap: 14,
     marginBottom: 12,
+  },
+
+  animatedButtonWrapper: {
+    width: '100%',
   },
 
   emergencyButton: {
@@ -510,8 +662,7 @@ const styles = StyleSheet.create({
   },
 
   buttonPressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.98 }],
+    opacity: 0.9,
   },
 
   emergencyIcon: {

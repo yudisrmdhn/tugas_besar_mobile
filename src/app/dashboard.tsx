@@ -1,5 +1,5 @@
-
 import React, {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -14,9 +14,21 @@ import {
   Pressable,
   ActivityIndicator,
   Alert,
+  useWindowDimensions,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+import Animated, {
+  Easing,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 
 import SearchBar from '../components/SearchBar';
 import ConnectionStatus from '../components/ConnectionStatus';
@@ -29,8 +41,13 @@ import { useAppStore } from '../store/useAppStore';
 import colors from '../constants/colors';
 import type { MedicalFacility } from '../types';
 import { supabase } from '../services/supabase';
+import { getMedicalFacilities } from '../services/facilityService';
 
-type FacilityFilter = 'all' | 'hospital' | 'clinic' | 'pharmacy';
+type FacilityFilter =
+  | 'all'
+  | 'hospital'
+  | 'clinic'
+  | 'pharmacy';
 
 const FILTERS: {
   label: string;
@@ -42,9 +59,12 @@ const FILTERS: {
   { label: 'Apotek', value: 'pharmacy' },
 ];
 
-// Normalisasi kategori fasilitas
-const normalizeFacilityType = (type?: string): string => {
-  const normalized = (type ?? '').trim().toLowerCase();
+const normalizeFacilityType = (
+  type?: string
+): string => {
+  const normalized = (type ?? '')
+    .trim()
+    .toLowerCase();
 
   if (
     normalized === 'hospital' ||
@@ -70,15 +90,163 @@ const normalizeFacilityType = (type?: string): string => {
   return normalized;
 };
 
+// ==========================================
+// SKELETON LOADER DENGAN REANIMATED
+// ==========================================
+
+function FacilitySkeleton() {
+  const progress = useSharedValue(0);
+
+  useEffect(() => {
+    progress.value = withRepeat(
+      withTiming(1, {
+        duration: 900,
+        easing: Easing.inOut(Easing.ease),
+      }),
+      -1,
+      true
+    );
+
+    return () => {
+      progress.value = 0;
+    };
+  }, [progress]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      progress.value,
+      [0, 1],
+      [0.35, 1]
+    ),
+  }));
+
+  return (
+    <View
+      style={styles.skeletonCard}
+      accessible={false}
+    >
+      <Animated.View
+        style={[
+          styles.skeletonIcon,
+          animatedStyle,
+        ]}
+      />
+
+      <View style={styles.skeletonInfo}>
+        <Animated.View
+          style={[
+            styles.skeletonTitle,
+            animatedStyle,
+          ]}
+        />
+
+        <Animated.View
+          style={[
+            styles.skeletonSubtitle,
+            animatedStyle,
+          ]}
+        />
+
+        <Animated.View
+          style={[
+            styles.skeletonCoordinate,
+            animatedStyle,
+          ]}
+        />
+      </View>
+    </View>
+  );
+}
+
+// ==========================================
+// ANIMATED FILTER BUTTON
+// ==========================================
+
+interface AnimatedFilterButtonProps {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}
+
+const AnimatedFilterButton = memo(
+  function AnimatedFilterButton({
+    label,
+    selected,
+    onPress,
+  }: AnimatedFilterButtonProps) {
+    const scale = useSharedValue(1);
+
+    const animatedStyle = useAnimatedStyle(() => ({
+      transform: [
+        { scale: scale.value },
+      ],
+    }));
+
+    const handlePressIn = () => {
+      scale.value = withTiming(0.96, {
+        duration: 100,
+      });
+    };
+
+    const handlePressOut = () => {
+      scale.value = withTiming(1, {
+        duration: 140,
+      });
+    };
+
+    return (
+      <Animated.View style={animatedStyle}>
+        <Pressable
+          onPress={onPress}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          accessibilityRole="button"
+          accessibilityState={{ selected }}
+          style={[
+            styles.filterButton,
+            selected && styles.activeFilter,
+          ]}
+        >
+          <Text
+            style={[
+              styles.filterText,
+              selected && styles.activeFilterText,
+            ]}
+          >
+            {label}
+          </Text>
+        </Pressable>
+      </Animated.View>
+    );
+  }
+);
+
+// ==========================================
+// DASHBOARD SCREEN
+// ==========================================
+
 export default function DashboardScreen() {
+  const { width, height } = useWindowDimensions();
+
+  // Responsivitas layar
+  const isLandscape = width > height;
+  const isTablet = width >= 768;
+
+  const horizontalPadding = isTablet
+    ? 32
+    : width < 360
+      ? 14
+      : 18;
+
   const [search, setSearch] = useState('');
 
   const [activeFilter, setActiveFilter] =
     useState<FacilityFilter>('all');
 
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] =
+    useState(false);
 
-  // Mengambil data dari Zustand Store
+  // Zustand Store
   const networkStatus = useAppStore(
     (state) => state.networkStatus
   );
@@ -103,7 +271,55 @@ export default function DashboardScreen() {
     (state) => state.loadCachedFacilities
   );
 
-  // Handler perubahan filter
+  const setFacilities = useAppStore(
+    (state) => state.setFacilities
+  );
+
+  const setSyncing = useAppStore(
+    (state) => state.setSyncing
+  );
+
+  const updateLastSyncedAt = useAppStore(
+    (state) => state.updateLastSyncedAt
+  );
+
+  // ========================================
+  // SUPABASE SYNCHRONIZATION
+  // ========================================
+
+  const syncFacilities = useCallback(async () => {
+    setSyncing(true);
+
+    try {
+      const remoteFacilities =
+        await getMedicalFacilities();
+
+      await setFacilities(remoteFacilities);
+
+      updateLastSyncedAt();
+
+      console.log(
+        'Jumlah fasilitas berhasil diambil dari Supabase:',
+        remoteFacilities.length
+      );
+    } catch (error) {
+      console.error(
+        'Gagal menyinkronkan fasilitas dari Supabase:',
+        error
+      );
+    } finally {
+      setSyncing(false);
+    }
+  }, [
+    setFacilities,
+    setSyncing,
+    updateLastSyncedAt,
+  ]);
+
+  // ========================================
+  // FILTER HANDLER
+  // ========================================
+
   const handleFilterChange = useCallback(
     (filter: FacilityFilter) => {
       setActiveFilter(filter);
@@ -111,8 +327,11 @@ export default function DashboardScreen() {
     []
   );
 
-  // Handler Logout
-  const handleLogout = () => {
+  // ========================================
+  // LOGOUT
+  // ========================================
+
+  const handleLogout = useCallback(() => {
     if (isLoggingOut) return;
 
     Alert.alert(
@@ -130,7 +349,8 @@ export default function DashboardScreen() {
             try {
               setIsLoggingOut(true);
 
-              const { error } = await supabase.auth.signOut();
+              const { error } =
+                await supabase.auth.signOut();
 
               if (error) {
                 Alert.alert(
@@ -143,42 +363,40 @@ export default function DashboardScreen() {
               Alert.alert(
                 'Logout Berhasil',
                 'Kamu telah berhasil keluar dari akun SehatSigap.',
-                [
-                  {
-                    text: 'OK',
-                  },
-                ],
-                {
-                  cancelable: false,
-                }
+                [{ text: 'OK' }],
+                { cancelable: false }
               );
-            } catch (error: any) {
-              Alert.alert(
-                'Logout Gagal',
-                error.message ||
-                  'Terjadi kesalahan saat logout.'
-              );
+            } catch (error: unknown) {
+              const message =
+                error instanceof Error
+                  ? error.message
+                  : 'Terjadi kesalahan saat logout.';
+
+              Alert.alert('Logout Gagal', message);
             } finally {
               setIsLoggingOut(false);
             }
           },
         },
       ],
-      {
-        cancelable: true,
-      }
+      { cancelable: true }
     );
-  };
+  }, [isLoggingOut]);
 
-  // Inisialisasi koneksi dan data fasilitas
+  // ========================================
+  // INITIALIZATION & OFFLINE CACHE
+  // ========================================
+
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
     let mounted = true;
 
     const initialize = async () => {
       try {
+        // Tampilkan cache lokal terlebih dahulu
         await loadCachedFacilities();
 
+        // Pantau perubahan koneksi internet
         const stopListening =
           await initializeNetworkListener();
 
@@ -206,276 +424,383 @@ export default function DashboardScreen() {
     loadCachedFacilities,
   ]);
 
-  // Pencarian dan filter fasilitas
+  // ========================================
+  // SYNC WHEN ONLINE
+  // ========================================
+
+  useEffect(() => {
+    if (networkStatus === 'online') {
+      syncFacilities();
+    }
+  }, [networkStatus, syncFacilities]);
+
+  // ========================================
+  // SEARCH & FILTER
+  // ========================================
+
   const filteredFacilities = useMemo(() => {
     const keyword = search.trim().toLowerCase();
 
+    const normalizedKeyword =
+      normalizeFacilityType(keyword);
+
     return facilities.filter(
       (facility: MedicalFacility) => {
-        const name = facility.name.toLowerCase();
-        const type = (facility.type ?? '').toLowerCase();
+        const name = (
+          facility.name ?? ''
+        ).toLowerCase();
+
+        const type = normalizeFacilityType(
+          facility.type
+        );
 
         const matchesSearch =
+          keyword.length === 0 ||
           name.includes(keyword) ||
+          type.includes(normalizedKeyword) ||
           type.includes(keyword);
-
-        const normalizedType =
-          normalizeFacilityType(facility.type);
 
         const matchesFilter =
           activeFilter === 'all' ||
-          normalizedType === activeFilter;
+          type === activeFilter;
 
         return matchesSearch && matchesFilter;
       }
     );
   }, [facilities, search, activeFilter]);
 
-  // Format waktu pembaruan
+  // ========================================
+  // LAST SYNC INFORMATION
+  // ========================================
+
   const formattedLastSync = lastSyncedAt
     ? new Date(lastSyncedAt).toLocaleString('id-ID')
     : 'Belum ada pembaruan';
+
+  // ========================================
+  // RESPONSIVE CONTENT STYLE
+  // ========================================
+
+  const contentContainerStyle = useMemo(
+    () => [
+      styles.container,
+      {
+        paddingHorizontal: horizontalPadding,
+        maxWidth: isTablet ? 960 : undefined,
+        alignSelf: 'center' as const,
+        width: '100%' as const,
+        gap: isLandscape ? 16 : 20,
+      },
+    ],
+    [
+      horizontalPadding,
+      isTablet,
+      isLandscape,
+    ]
+  );
+
+  // ========================================
+  // RENDER
+  // ========================================
 
   return (
     <SafeAreaView
       style={styles.safeArea}
       edges={['top', 'left', 'right']}
     >
-      <ScrollView
-        contentContainerStyle={styles.container}
-        showsVerticalScrollIndicator={false}
+      <KeyboardAvoidingView
+        style={styles.keyboardContainer}
+        behavior={
+          Platform.OS === 'ios'
+            ? 'padding'
+            : undefined
+        }
+        keyboardVerticalOffset={
+          Platform.OS === 'ios' ? 10 : 0
+        }
       >
-        {/* HEADER */}
-        <View style={styles.header}>
-          <View style={styles.headerContent}>
-            <Text style={styles.greeting}>
-              Selamat Datang,
+        <ScrollView
+          contentContainerStyle={contentContainerStyle}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode={
+            Platform.OS === 'ios'
+              ? 'interactive'
+              : 'on-drag'
+          }
+          contentInsetAdjustmentBehavior="automatic"
+        >
+
+          {/* HEADER */}
+
+          <View
+            style={[
+              styles.header,
+              isLandscape && styles.headerLandscape,
+            ]}
+          >
+            <View style={styles.headerContent}>
+              <Text style={styles.greeting}>
+                Selamat Datang,
+              </Text>
+
+              <Text
+                style={[
+                  styles.title,
+                  {
+                    fontSize: width < 360 ? 24 : 27,
+                  },
+                ]}
+              >
+                SehatSigap
+              </Text>
+
+              <Text style={styles.subtitle}>
+                Smart Health & Emergency Response System
+              </Text>
+            </View>
+
+            <ConnectionStatus status={networkStatus} />
+          </View>
+
+          {/* EMERGENCY INFORMATION */}
+
+          <View
+            style={[
+              styles.emergencyCard,
+              isLandscape && styles.emergencyCardLandscape,
+            ]}
+          >
+            <Text style={styles.emergencyTitle}>
+              Tetap Siaga, Tetap Aman
             </Text>
 
-            <Text style={styles.title}>
-              SehatSigap
-            </Text>
-
-            <Text style={styles.subtitle}>
-              Smart Health & Emergency Response System
+            <Text style={styles.emergencyDescription}>
+              Pastikan seluruh fitur keamanan dan informasi
+              kesehatan telah disiapkan untuk keadaan darurat.
             </Text>
           </View>
 
-          <ConnectionStatus status={networkStatus} />
-        </View>
+          {/* OFFLINE WARNING */}
 
-        {/* EMERGENCY INFORMATION */}
-        <View style={styles.emergencyCard}>
-          <Text style={styles.emergencyTitle}>
-            Tetap Siaga, Tetap Aman
-          </Text>
-
-          <Text style={styles.emergencyDescription}>
-            Pastikan seluruh fitur keamanan dan informasi
-            kesehatan telah disiapkan untuk keadaan darurat.
-          </Text>
-        </View>
-
-        {/* OFFLINE WARNING */}
-        <OfflineBanner
-          visible={networkStatus === 'offline'}
-        />
-
-        {/* SECURITY STATUS */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            Status Keamanan
-          </Text>
-
-          <SecurityStatus isSecure={true} />
-        </View>
-
-        {/* PERMISSION STATUS */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            Status Perangkat
-          </Text>
-
-          <PermissionStatus isGranted={false} />
-        </View>
-
-        {/* DOCUMENT STATUS */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            Informasi Kesehatan
-          </Text>
-
-          <DocumentStatus isAvailable={false} />
-        </View>
-
-        {/* SEARCH */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            Cari Fasilitas Medis
-          </Text>
-
-          <SearchBar
-            value={search}
-            onChangeText={setSearch}
+          <OfflineBanner
+            visible={networkStatus === 'offline'}
           />
-        </View>
 
-        {/* FILTER */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            Kategori Fasilitas
-          </Text>
+          {/* SECURITY STATUS */}
 
-          <View style={styles.filterContainer}>
-            {FILTERS.map((filter) => {
-              const selected =
-                activeFilter === filter.value;
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              Status Keamanan
+            </Text>
 
-              return (
-                <Pressable
+            <SecurityStatus isSecure={true} />
+          </View>
+
+          {/* PERMISSION STATUS */}
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              Status Perangkat
+            </Text>
+
+            <PermissionStatus isGranted={false} />
+          </View>
+
+          {/* DOCUMENT STATUS */}
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              Informasi Kesehatan
+            </Text>
+
+            <DocumentStatus isAvailable={false} />
+          </View>
+
+          {/* SEARCH */}
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              Cari Fasilitas Medis
+            </Text>
+
+            <SearchBar
+              value={search}
+              onChangeText={setSearch}
+            />
+          </View>
+
+          {/* FILTER */}
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              Kategori Fasilitas
+            </Text>
+
+            <View style={styles.filterContainer}>
+              {FILTERS.map((filter) => (
+                <AnimatedFilterButton
                   key={filter.value}
+                  label={filter.label}
+                  selected={
+                    activeFilter === filter.value
+                  }
                   onPress={() =>
                     handleFilterChange(filter.value)
                   }
-                  accessibilityRole="button"
-                  accessibilityState={{
-                    selected,
-                  }}
-                  style={[
-                    styles.filterButton,
-                    selected && styles.activeFilter,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.filterText,
-                      selected &&
-                        styles.activeFilterText,
-                    ]}
-                  >
-                    {filter.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* FACILITY LIST */}
-        <View style={styles.section}>
-          <View style={styles.listHeader}>
-            <Text style={styles.sectionTitle}>
-              Fasilitas Kesehatan
-            </Text>
-
-            <Text style={styles.count}>
-              {filteredFacilities.length} ditemukan
-            </Text>
+                />
+              ))}
+            </View>
           </View>
 
-          {isSyncing && (
-            <ActivityIndicator
-              color={colors.primary}
-              style={styles.loader}
-            />
-          )}
+          {/* FACILITY LIST */}
 
-          {filteredFacilities.length > 0 ? (
-            filteredFacilities.map((facility) => (
-              <View
-                key={facility.id}
-                style={styles.facilityCard}
-              >
-                <View style={styles.facilityIcon}>
-                  <Text style={styles.facilityIconText}>
-                    +
-                  </Text>
-                </View>
-
-                <View style={styles.facilityInfo}>
-                  <Text style={styles.facilityName}>
-                    {facility.name}
-                  </Text>
-
-                  <Text style={styles.facilityType}>
-                    {facility.type ?? 'Fasilitas kesehatan'}
-                  </Text>
-
-                  <Text style={styles.coordinates}>
-                    {facility.coordinate?.latitude},{' '}
-                    {facility.coordinate?.longitude}
-                  </Text>
-                </View>
-              </View>
-            ))
-          ) : (
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyTitle}>
-                Tidak ada fasilitas ditemukan
+          <View style={styles.section}>
+            <View style={styles.listHeader}>
+              <Text style={styles.sectionTitle}>
+                Fasilitas Kesehatan
               </Text>
 
-              <Text style={styles.emptyDescription}>
-                {facilities.length === 0
-                  ? 'Data fasilitas kesehatan belum tersedia.'
-                  : 'Coba kata kunci atau kategori lainnya.'}
+              <Text style={styles.count}>
+                {filteredFacilities.length} ditemukan
               </Text>
             </View>
-          )}
-        </View>
 
-        {/* LAST UPDATE */}
-        <View style={styles.updateCard}>
-          <Text style={styles.updateTitle}>
-            Informasi Pembaruan Data
+            {isSyncing && facilities.length === 0 ? (
+              <View
+                accessibilityLabel="Memuat fasilitas kesehatan"
+                accessibilityRole="progressbar"
+              >
+                <FacilitySkeleton />
+                <FacilitySkeleton />
+                <FacilitySkeleton />
+              </View>
+            ) : (
+              <>
+                {isSyncing && (
+                  <ActivityIndicator
+                    color={colors.primary}
+                    style={styles.loader}
+                  />
+                )}
+
+                {filteredFacilities.length > 0 ? (
+                  filteredFacilities.map((facility) => (
+                    <View
+                      key={facility.id}
+                      style={styles.facilityCard}
+                    >
+                      <View style={styles.facilityIcon}>
+                        <Text style={styles.facilityIconText}>
+                          +
+                        </Text>
+                      </View>
+
+                      <View style={styles.facilityInfo}>
+                        <Text
+                          style={styles.facilityName}
+                          numberOfLines={2}
+                        >
+                          {facility.name}
+                        </Text>
+
+                        <Text style={styles.facilityType}>
+                          {facility.type ?? 'Fasilitas kesehatan'}
+                        </Text>
+
+                        <Text style={styles.coordinates}>
+                          {facility.coordinate?.latitude != null &&
+                          facility.coordinate?.longitude != null
+                            ? `${facility.coordinate.latitude}, ${facility.coordinate.longitude}`
+                            : facility.address ?? 'Koordinat belum tersedia'}
+                        </Text>
+                      </View>
+                    </View>
+                  ))
+                ) : (
+                  <View style={styles.emptyContainer}>
+                    <Text style={styles.emptyTitle}>
+                      Tidak ada fasilitas ditemukan
+                    </Text>
+
+                    <Text style={styles.emptyDescription}>
+                      {facilities.length === 0
+                        ? 'Data fasilitas kesehatan belum tersedia.'
+                        : 'Coba kata kunci atau kategori lainnya.'}
+                    </Text>
+                  </View>
+                )}
+              </>
+            )}
+          </View>
+
+          {/* LAST UPDATE */}
+
+          <View style={styles.updateCard}>
+            <Text style={styles.updateTitle}>
+              Informasi Pembaruan Data
+            </Text>
+
+            <Text style={styles.updateText}>
+              Terakhir diperbarui:
+            </Text>
+
+            <Text style={styles.updateDate}>
+              {formattedLastSync}
+            </Text>
+
+            <Text style={styles.updateNote}>
+              Data fasilitas tersimpan secara lokal untuk
+              membantu akses ketika offline.
+            </Text>
+          </View>
+
+          {/* LOGOUT */}
+
+          <Pressable
+            onPress={handleLogout}
+            disabled={isLoggingOut}
+            accessibilityRole="button"
+            accessibilityLabel="Logout dari akun"
+            accessibilityState={{
+              disabled: isLoggingOut,
+            }}
+            style={({ pressed }) => [
+              styles.logoutButton,
+              isLoggingOut && styles.logoutDisabled,
+              pressed && !isLoggingOut && styles.logoutPressed,
+            ]}
+          >
+            {isLoggingOut ? (
+              <ActivityIndicator color="#E5484D" />
+            ) : (
+              <>
+                <Text style={styles.logoutIcon}>
+                  ↪
+                </Text>
+
+                <Text style={styles.logoutText}>
+                  Logout
+                </Text>
+              </>
+            )}
+          </Pressable>
+
+          {/* FOOTER */}
+
+          <Text style={styles.footer}>
+            SehatSigap © 2026
           </Text>
 
-          <Text style={styles.updateText}>
-            Terakhir diperbarui:
-          </Text>
-
-          <Text style={styles.updateDate}>
-            {formattedLastSync}
-          </Text>
-
-          <Text style={styles.updateNote}>
-            Data fasilitas tersimpan secara lokal untuk
-            membantu akses ketika offline.
-          </Text>
-        </View>
-
-        {/* LOGOUT BUTTON */}
-        <Pressable
-          onPress={handleLogout}
-          disabled={isLoggingOut}
-          accessibilityRole="button"
-          style={[
-            styles.logoutButton,
-            isLoggingOut && styles.logoutDisabled,
-          ]}
-        >
-          {isLoggingOut ? (
-            <ActivityIndicator color="#E5484D" />
-          ) : (
-            <>
-              <Text style={styles.logoutIcon}>
-                ↪
-              </Text>
-
-              <Text style={styles.logoutText}>
-                Logout
-              </Text>
-            </>
-          )}
-        </Pressable>
-
-        {/* FOOTER */}
-        <Text style={styles.footer}>
-          SehatSigap © 2026
-        </Text>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
+
+// ==========================================
+// STYLES
+// ==========================================
 
 const styles = StyleSheet.create({
   safeArea: {
@@ -483,21 +808,34 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
 
-  container: {
-    padding: 18,
-    gap: 20,
-    paddingBottom: 30,
+  keyboardContainer: {
+    flex: 1,
   },
+
+  container: {
+    paddingTop: 18,
+    paddingBottom: 40,
+    gap: 20,
+    flexGrow: 1,
+  },
+
+  // HEADER
 
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 10,
+  },
+
+  headerLandscape: {
+    alignItems: 'flex-start',
   },
 
   headerContent: {
     flex: 1,
+    minWidth: 0,
   },
 
   greeting: {
@@ -506,7 +844,6 @@ const styles = StyleSheet.create({
   },
 
   title: {
-    fontSize: 27,
     fontWeight: 'bold',
     color: colors.dark,
     marginTop: 4,
@@ -516,12 +853,19 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.muted,
     marginTop: 6,
+    flexShrink: 1,
   },
+
+  // EMERGENCY CARD
 
   emergencyCard: {
     backgroundColor: colors.primary,
     padding: 20,
     borderRadius: 18,
+  },
+
+  emergencyCardLandscape: {
+    paddingVertical: 16,
   },
 
   emergencyTitle: {
@@ -537,15 +881,21 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
 
+  // SECTION
+
   section: {
     gap: 10,
+    width: '100%',
   },
 
   sectionTitle: {
     fontSize: 15,
     fontWeight: '700',
     color: colors.dark,
+    flexShrink: 1,
   },
+
+  // FILTER
 
   filterContainer: {
     flexDirection: 'row',
@@ -577,10 +927,14 @@ const styles = StyleSheet.create({
     color: colors.white,
   },
 
+  // FACILITY LIST
+
   listHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
   },
 
   count: {
@@ -620,6 +974,7 @@ const styles = StyleSheet.create({
 
   facilityInfo: {
     flex: 1,
+    minWidth: 0,
     gap: 3,
   },
 
@@ -639,6 +994,8 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: colors.muted,
   },
+
+  // EMPTY STATE
 
   emptyContainer: {
     alignItems: 'center',
@@ -660,6 +1017,55 @@ const styles = StyleSheet.create({
     color: colors.muted,
     textAlign: 'center',
   },
+
+  // SKELETON LOADER
+
+  skeletonCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.white,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 12,
+    marginBottom: 10,
+  },
+
+  skeletonIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: colors.paleGreen,
+  },
+
+  skeletonInfo: {
+    flex: 1,
+    gap: 8,
+  },
+
+  skeletonTitle: {
+    width: '65%',
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: colors.border,
+  },
+
+  skeletonSubtitle: {
+    width: '45%',
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: colors.border,
+  },
+
+  skeletonCoordinate: {
+    width: '30%',
+    height: 8,
+    borderRadius: 5,
+    backgroundColor: colors.border,
+  },
+
+  // UPDATE INFORMATION
 
   updateCard: {
     backgroundColor: colors.paleGreen,
@@ -693,6 +1099,8 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
 
+  // LOGOUT
+
   logoutButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -707,6 +1115,10 @@ const styles = StyleSheet.create({
     opacity: 0.6,
   },
 
+  logoutPressed: {
+    opacity: 0.7,
+  },
+
   logoutIcon: {
     fontSize: 21,
     color: '#E5484D',
@@ -719,6 +1131,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 14,
   },
+
+  // FOOTER
 
   footer: {
     textAlign: 'center',

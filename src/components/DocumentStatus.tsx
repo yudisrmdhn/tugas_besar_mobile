@@ -1,6 +1,9 @@
-
 import React, { memo } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../constants/colors';
 
@@ -11,38 +14,57 @@ interface DocumentStatusProps {
 function DocumentStatus({
   isAvailable = false,
 }: DocumentStatusProps) {
+  const statusText = isAvailable
+    ? 'Tersedia'
+    : 'Kosong';
+
+  const description = isAvailable
+    ? 'Data dokumen medis tersedia'
+    : 'Belum ada dokumen medis tersimpan';
+
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      accessible
+      accessibilityRole="text"
+      accessibilityLabel={`Dokumen Medis. ${description}. Status ${statusText}`}
+    >
       <View style={styles.iconContainer}>
         <Ionicons
           name="document-text"
           size={22}
           color={colors.primary}
+          accessible={false}
         />
       </View>
 
       <View style={styles.info}>
-        <Text style={styles.title}>Dokumen Medis</Text>
+        <Text style={styles.title}>
+          Dokumen Medis
+        </Text>
+
         <Text style={styles.description}>
-          {isAvailable
-            ? 'Data dokumen medis tersedia'
-            : 'Belum ada dokumen medis tersimpan'}
+          {description}
         </Text>
       </View>
 
       <View
         style={[
           styles.badge,
-          isAvailable ? styles.activeBadge : styles.inactiveBadge,
+          isAvailable
+            ? styles.activeBadge
+            : styles.inactiveBadge,
         ]}
       >
         <Text
           style={[
             styles.badgeText,
-            isAvailable ? styles.activeText : styles.inactiveText,
+            isAvailable
+              ? styles.activeText
+              : styles.inactiveText,
           ]}
         >
-          {isAvailable ? 'Tersedia' : 'Kosong'}
+          {statusText}
         </Text>
       </View>
     </View>

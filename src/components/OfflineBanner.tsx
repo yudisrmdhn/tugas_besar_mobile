@@ -1,10 +1,11 @@
-
 import React, { memo } from 'react';
+
 import {
   View,
   Text,
   StyleSheet,
 } from 'react-native';
+
 import colors from '../constants/colors';
 
 interface OfflineBannerProps {
@@ -20,9 +21,15 @@ function OfflineBanner({ visible }: OfflineBannerProps) {
     <View
       style={styles.container}
       accessibilityRole="alert"
+      accessibilityLabel="Tidak ada koneksi internet. Kamu sedang offline. Data yang ditampilkan mungkin belum terbaru."
     >
       <View style={styles.iconContainer}>
-        <Text style={styles.icon}>!</Text>
+        <Text
+          style={styles.icon}
+          accessible={false}
+        >
+          !
+        </Text>
       </View>
 
       <View style={styles.content}>

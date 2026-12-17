@@ -1,5 +1,4 @@
-
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 
 import {
   View,
@@ -12,10 +11,18 @@ import {
   Platform,
   ScrollView,
   ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
 
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  Easing,
+} from 'react-native-reanimated';
 
 import colors from '../constants/colors';
 import { registerUser } from '../services/authService';
@@ -38,7 +45,33 @@ export default function RegisterScreen({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
+  const { width } = useWindowDimensions();
+
+  const isTablet = width >= 768;
+
+  const buttonScale = useSharedValue(1);
+
+  const animatedButtonStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: buttonScale.value }],
+  }));
+
+  const handlePressIn = useCallback(() => {
+    buttonScale.value = withTiming(0.97, {
+      duration: 120,
+      easing: Easing.out(Easing.ease),
+    });
+  }, [buttonScale]);
+
+  const handlePressOut = useCallback(() => {
+    buttonScale.value = withTiming(1, {
+      duration: 180,
+      easing: Easing.out(Easing.ease),
+    });
+  }, [buttonScale]);
+
   const handleRegister = async () => {
+    if (loading) return;
+
     if (
       !name.trim() ||
       !email.trim() ||
@@ -46,36 +79,24 @@ export default function RegisterScreen({
       !password ||
       !confirmPassword
     ) {
-      Alert.alert(
-        'Perhatian',
-        'Semua kolom wajib diisi.'
-      );
+      Alert.alert('Perhatian', 'Semua kolom wajib diisi.');
       return;
     }
 
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (!emailPattern.test(email.trim())) {
-      Alert.alert(
-        'Perhatian',
-        'Format email tidak valid.'
-      );
+      Alert.alert('Perhatian', 'Format email tidak valid.');
       return;
     }
 
     if (password.length < 8) {
-      Alert.alert(
-        'Perhatian',
-        'Password minimal 8 karakter.'
-      );
+      Alert.alert('Perhatian', 'Password minimal 8 karakter.');
       return;
     }
 
     if (password !== confirmPassword) {
-      Alert.alert(
-        'Perhatian',
-        'Konfirmasi password tidak cocok.'
-      );
+      Alert.alert('Perhatian', 'Konfirmasi password tidak cocok.');
       return;
     }
 
@@ -89,8 +110,6 @@ export default function RegisterScreen({
         password
       );
 
-      // Jika registrasi langsung menghasilkan session,
-      // tutup session agar pengguna tetap berada di Login.
       if (data.session) {
         const { error } = await supabase.auth.signOut();
 
@@ -116,15 +135,14 @@ export default function RegisterScreen({
             onPress: onLogin,
           },
         ],
-        {
-          cancelable: false,
-        }
+        { cancelable: false }
       );
-    } catch (error: any) {
+    } catch (error: unknown) {
       Alert.alert(
         'Registrasi Gagal',
-        error.message ||
-          'Terjadi kesalahan saat membuat akun.'
+        error instanceof Error
+          ? error.message
+          : 'Terjadi kesalahan saat membuat akun.'
       );
     } finally {
       setLoading(false);
@@ -144,9 +162,7 @@ export default function RegisterScreen({
     toggleVisibility?: () => void
   ) => (
     <View style={styles.field}>
-      <Text style={styles.label}>
-        {label}
-      </Text>
+      <Text style={styles.label}>{label}</Text>
 
       <View style={styles.inputWrapper}>
         <TextInput
@@ -160,19 +176,22 @@ export default function RegisterScreen({
           autoCapitalize={autoCapitalize}
           autoCorrect={false}
           editable={!loading}
+          accessibilityLabel={label}
+          returnKeyType="next"
         />
 
         {showToggle && (
           <Pressable
             onPress={toggleVisibility}
             disabled={loading}
+            accessibilityRole="button"
+            accessibilityLabel={
+              visible ? `Sembunyikan ${label}` : `Tampilkan ${label}`
+            }
+            hitSlop={10}
           >
             <Ionicons
-              name={
-                visible
-                  ? 'eye-off-outline'
-                  : 'eye-outline'
-              }
+              name={visible ? 'eye-off-outline' : 'eye-outline'}
               size={20}
               color={colors.muted}
             />
@@ -185,124 +204,159 @@ export default function RegisterScreen({
   return (
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={
-          Platform.OS === 'ios' ? 'padding' : undefined
-        }
+        style={styles.keyboardContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
-          contentContainerStyle={styles.container}
+          contentContainerStyle={[
+            styles.container,
+            {
+              paddingHorizontal: isTablet ? 60 : 25,
+            },
+          ]}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          <Pressable
-            onPress={onLogin}
-            style={styles.backButton}
-            disabled={loading}
+          <View
+            style={[
+              styles.content,
+              { maxWidth: isTablet ? 520 : 500 },
+            ]}
           >
-            <Ionicons
-              name="arrow-back"
-              size={22}
-              color={colors.dark}
-            />
-
-            <Text style={styles.backText}>
-              Kembali ke Login
-            </Text>
-          </Pressable>
-
-          <Text style={styles.title}>
-            Buat Akun
-          </Text>
-
-          <Text style={styles.subtitle}>
-            Daftarkan diri Anda untuk menggunakan SehatSigap.
-          </Text>
-
-          <View style={styles.form}>
-            {renderInput(
-              'Nama Lengkap',
-              'Masukkan nama lengkap',
-              name,
-              setName,
-              'default',
-              false,
-              'words'
-            )}
-
-            {renderInput(
-              'Email',
-              'Masukkan email',
-              email,
-              setEmail,
-              'email-address'
-            )}
-
-            {renderInput(
-              'Nomor Telepon',
-              'Contoh: 081234567890',
-              phone,
-              setPhone,
-              'phone-pad'
-            )}
-
-            {renderInput(
-              'Password',
-              'Minimal 8 karakter',
-              password,
-              setPassword,
-              'default',
-              true,
-              'none',
-              true,
-              showPassword,
-              () => setShowPassword(!showPassword)
-            )}
-
-            {renderInput(
-              'Konfirmasi Password',
-              'Ulangi password',
-              confirmPassword,
-              setConfirmPassword,
-              'default',
-              true,
-              'none',
-              true,
-              showConfirmPassword,
-              () =>
-                setShowConfirmPassword(!showConfirmPassword)
-            )}
-
-            <Pressable
-              style={[
-                styles.button,
-                loading && styles.disabledButton,
-              ]}
-              onPress={handleRegister}
-              disabled={loading}
-            >
-              {loading ? (
-                <ActivityIndicator color={colors.white} />
-              ) : (
-                <Text style={styles.buttonText}>
-                  Daftar Sekarang
-                </Text>
-              )}
-            </Pressable>
-          </View>
-
-          <View style={styles.loginRow}>
-            <Text style={styles.loginText}>
-              Sudah memiliki akun?{' '}
-            </Text>
-
+            {/* BACK BUTTON */}
             <Pressable
               onPress={onLogin}
+              style={styles.backButton}
               disabled={loading}
+              accessibilityRole="button"
+              accessibilityLabel="Kembali ke Login"
+              hitSlop={8}
             >
-              <Text style={styles.loginLink}>
-                Masuk
+              <Ionicons
+                name="arrow-back"
+                size={22}
+                color={colors.dark}
+              />
+
+              <Text style={styles.backText}>
+                Kembali ke Login
               </Text>
             </Pressable>
+
+            {/* HEADER */}
+            <Text
+              style={[
+                styles.title,
+                { fontSize: isTablet ? 32 : 28 },
+              ]}
+            >
+              Buat Akun
+            </Text>
+
+            <Text style={styles.subtitle}>
+              Daftarkan diri Anda untuk menggunakan SehatSigap.
+            </Text>
+
+            {/* FORM */}
+            <View style={styles.form}>
+              {renderInput(
+                'Nama Lengkap',
+                'Masukkan nama lengkap',
+                name,
+                setName,
+                'default',
+                false,
+                'words'
+              )}
+
+              {renderInput(
+                'Email',
+                'Masukkan email',
+                email,
+                setEmail,
+                'email-address'
+              )}
+
+              {renderInput(
+                'Nomor Telepon',
+                'Contoh: 081234567890',
+                phone,
+                setPhone,
+                'phone-pad'
+              )}
+
+              {renderInput(
+                'Password',
+                'Minimal 8 karakter',
+                password,
+                setPassword,
+                'default',
+                true,
+                'none',
+                true,
+                showPassword,
+                () => setShowPassword((previous) => !previous)
+              )}
+
+              {renderInput(
+                'Konfirmasi Password',
+                'Ulangi password',
+                confirmPassword,
+                setConfirmPassword,
+                'default',
+                true,
+                'none',
+                true,
+                showConfirmPassword,
+                () => setShowConfirmPassword((previous) => !previous)
+              )}
+
+              {/* REGISTER BUTTON */}
+              <Animated.View style={animatedButtonStyle}>
+                <Pressable
+                  style={[
+                    styles.button,
+                    loading && styles.disabledButton,
+                  ]}
+                  onPress={handleRegister}
+                  onPressIn={handlePressIn}
+                  onPressOut={handlePressOut}
+                  disabled={loading}
+                  accessibilityRole="button"
+                  accessibilityLabel="Daftar sekarang"
+                  accessibilityState={{
+                    disabled: loading,
+                    busy: loading,
+                  }}
+                >
+                  {loading ? (
+                    <ActivityIndicator color={colors.white} />
+                  ) : (
+                    <Text style={styles.buttonText}>
+                      Daftar Sekarang
+                    </Text>
+                  )}
+                </Pressable>
+              </Animated.View>
+            </View>
+
+            {/* LOGIN LINK */}
+            <View style={styles.loginRow}>
+              <Text style={styles.loginText}>
+                Sudah memiliki akun?{' '}
+              </Text>
+
+              <Pressable
+                onPress={onLogin}
+                disabled={loading}
+                accessibilityRole="button"
+                accessibilityLabel="Masuk ke akun"
+              >
+                <Text style={styles.loginLink}>
+                  Masuk
+                </Text>
+              </Pressable>
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -316,10 +370,19 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
 
+  keyboardContainer: {
+    flex: 1,
+  },
+
   container: {
     flexGrow: 1,
-    paddingHorizontal: 25,
     paddingVertical: 25,
+    alignItems: 'center',
+  },
+
+  content: {
+    width: '100%',
+    alignSelf: 'center',
   },
 
   backButton: {
@@ -335,7 +398,6 @@ const styles = StyleSheet.create({
   },
 
   title: {
-    fontSize: 28,
     fontWeight: 'bold',
     color: colors.dark,
   },
@@ -362,7 +424,7 @@ const styles = StyleSheet.create({
   },
 
   inputWrapper: {
-    height: 52,
+    minHeight: 52,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 12,
@@ -374,12 +436,14 @@ const styles = StyleSheet.create({
 
   input: {
     flex: 1,
+    minWidth: 0,
     color: colors.dark,
     fontSize: 14,
+    paddingVertical: 12,
   },
 
   button: {
-    height: 54,
+    minHeight: 54,
     backgroundColor: colors.primary,
     borderRadius: 13,
     alignItems: 'center',
@@ -400,6 +464,7 @@ const styles = StyleSheet.create({
   loginRow: {
     flexDirection: 'row',
     justifyContent: 'center',
+    flexWrap: 'wrap',
     marginTop: 25,
   },
 

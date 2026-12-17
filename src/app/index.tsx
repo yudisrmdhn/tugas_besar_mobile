@@ -1,4 +1,8 @@
-import React, { useCallback, useEffect } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useState,
+} from 'react';
 
 import {
   View,
@@ -6,9 +10,17 @@ import {
   StyleSheet,
   Alert,
   Pressable,
+  useWindowDimensions,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  Easing,
+} from 'react-native-reanimated';
 
 import MapView from '../components/MapView';
 import EmergencyButton from '../components/EmergencyButton';
@@ -16,6 +28,11 @@ import ConnectionStatus from '../components/ConnectionStatus';
 import OfflineBanner from '../components/OfflineBanner';
 
 import { useAppStore } from '../store/useAppStore';
+
+import { getCurrentLocation } from '../services/locationService';
+import { createEmergencyRequest } from '../services/emergencyService';
+import { getMedicalFacilities } from '../services/facilityService';
+
 import colors from '../constants/colors';
 
 interface HomeScreenProps {
@@ -25,6 +42,10 @@ interface HomeScreenProps {
 export default function HomeScreen({
   onOpenDashboard,
 }: HomeScreenProps) {
+  // ==========================================
+  // ZUSTAND STATE
+  // ==========================================
+
   const networkStatus = useAppStore(
     (state) => state.networkStatus
   );
@@ -33,18 +54,92 @@ export default function HomeScreen({
     (state) => state.initializeNetworkListener
   );
 
-  // Memantau perubahan koneksi internet
+  const setLocation = useAppStore(
+    (state) => state.setLocation
+  );
+
+  const setEmergency = useAppStore(
+    (state) => state.setEmergency
+  );
+
+  const loadCachedFacilities = useAppStore(
+    (state) => state.loadCachedFacilities
+  );
+
+  const setFacilities = useAppStore(
+    (state) => state.setFacilities
+  );
+
+  const setSyncing = useAppStore(
+    (state) => state.setSyncing
+  );
+
+  const updateLastSyncedAt = useAppStore(
+    (state) => state.updateLastSyncedAt
+  );
+
+  // ==========================================
+  // LOCAL STATE
+  // ==========================================
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // ==========================================
+  // RESPONSIVE LAYOUT
+  // ==========================================
+
+  const { width, height } = useWindowDimensions();
+
+  const isTablet = width >= 768;
+  const isLandscape = width > height;
+  const isSmallScreen = width < 360;
+
+  // ==========================================
+  // DASHBOARD ANIMATION
+  // ==========================================
+
+  const dashboardScale = useSharedValue(1);
+
+  const dashboardAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: dashboardScale.value }],
+  }));
+
+  const handleDashboardPressIn = useCallback(() => {
+    dashboardScale.value = withTiming(0.96, {
+      duration: 120,
+      easing: Easing.out(Easing.ease),
+    });
+  }, [dashboardScale]);
+
+  const handleDashboardPressOut = useCallback(() => {
+    dashboardScale.value = withTiming(1, {
+      duration: 180,
+      easing: Easing.out(Easing.ease),
+    });
+  }, [dashboardScale]);
+
+  // ==========================================
+  // NETWORK LISTENER
+  // ==========================================
+
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
     let mounted = true;
 
-    initializeNetworkListener().then((stopListening) => {
-      if (mounted) {
-        unsubscribe = stopListening;
-      } else {
-        stopListening();
-      }
-    });
+    initializeNetworkListener()
+      .then((stopListening) => {
+        if (mounted) {
+          unsubscribe = stopListening;
+        } else {
+          stopListening();
+        }
+      })
+      .catch((error) => {
+        console.error(
+          'Gagal menginisialisasi pemantauan jaringan:',
+          error
+        );
+      });
 
     return () => {
       mounted = false;
@@ -52,8 +147,135 @@ export default function HomeScreen({
     };
   }, [initializeNetworkListener]);
 
-  // Konfirmasi permintaan darurat
+  // ==========================================
+  // LOAD AND SYNC MEDICAL FACILITIES
+  // ==========================================
+
+  useEffect(() => {
+    let mounted = true;
+
+    const loadFacilities = async () => {
+      // 1. Muat cache lokal terlebih dahulu.
+      await loadCachedFacilities();
+
+      // 2. Jika offline, gunakan data cache.
+      if (!mounted || networkStatus !== 'online') {
+        return;
+      }
+
+      try {
+        setSyncing(true);
+
+        // 3. Ambil data terbaru dari Supabase.
+        const remoteFacilities = await getMedicalFacilities();
+
+        if (!mounted) return;
+
+        // 4. Simpan ke Zustand dan cache lokal.
+        await setFacilities(remoteFacilities);
+
+        // 5. Perbarui waktu sinkronisasi.
+        updateLastSyncedAt();
+
+        console.log(
+          'Jumlah fasilitas berhasil dimuat dari Supabase:',
+          remoteFacilities.length
+        );
+      } catch (error) {
+        console.error(
+          'Gagal menyinkronkan fasilitas kesehatan:',
+          error
+        );
+      } finally {
+        if (mounted) {
+          setSyncing(false);
+        }
+      }
+    };
+
+    loadFacilities();
+
+    return () => {
+      mounted = false;
+    };
+  }, [
+    networkStatus,
+    loadCachedFacilities,
+    setFacilities,
+    setSyncing,
+    updateLastSyncedAt,
+  ]);
+
+  // ==========================================
+  // EMERGENCY REQUEST
+  // ==========================================
+
+  const submitEmergencyRequest = useCallback(async () => {
+    if (isSubmitting) return;
+
+    if (networkStatus === 'offline') {
+      Alert.alert(
+        'Tidak Ada Koneksi',
+        'Periksa koneksi internet sebelum mengirim permintaan darurat.'
+      );
+      return;
+    }
+
+    try {
+      setIsSubmitting(true);
+
+      // 1. Mengambil lokasi GPS aktual.
+      const location = await getCurrentLocation();
+
+      // 2. Menyimpan lokasi ke Zustand.
+      setLocation(location);
+
+      // 3. Mengirim permintaan ke Supabase.
+      const emergency = await createEmergencyRequest(
+        location,
+        'Permintaan bantuan medis darurat'
+      );
+
+      // 4. Memperbarui state aplikasi.
+      setEmergency(emergency);
+
+      // 5. Menampilkan konfirmasi.
+      Alert.alert(
+        'Permintaan Berhasil Dikirim',
+        `Permintaan bantuan berhasil disimpan.\n\nID: ${emergency.id}\nStatus: Menunggu bantuan (Pending).`
+      );
+    } catch (error) {
+      console.error(
+        'Gagal mengirim permintaan darurat:',
+        error
+      );
+
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Terjadi kesalahan saat mengirim permintaan darurat.';
+
+      Alert.alert(
+        'Gagal Mengirim Permintaan',
+        message
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  }, [
+    isSubmitting,
+    networkStatus,
+    setLocation,
+    setEmergency,
+  ]);
+
+  // ==========================================
+  // EMERGENCY CONFIRMATION
+  // ==========================================
+
   const handleEmergency = useCallback(() => {
+    if (isSubmitting) return;
+
     Alert.alert(
       'Konfirmasi Darurat',
       'Apakah kamu ingin meminta bantuan darurat?',
@@ -64,32 +286,54 @@ export default function HomeScreen({
         },
         {
           text: 'Ya, lanjutkan',
-          onPress: () => {
-            Alert.alert(
-              'Informasi',
-              'Fitur pengiriman permintaan darurat akan diintegrasikan berikutnya.'
-            );
-          },
+          style: 'destructive',
+          onPress: submitEmergencyRequest,
         },
       ]
     );
-  }, []);
+  }, [isSubmitting, submitEmergencyRequest]);
+
+  // ==========================================
+  // RENDER UI
+  // ==========================================
 
   return (
     <SafeAreaView
       style={styles.safeArea}
       edges={['top', 'left', 'right']}
     >
-      <View style={styles.container}>
-
+      <View
+        style={[
+          styles.container,
+          {
+            paddingHorizontal: isTablet ? 28 : 16,
+            paddingTop: isLandscape ? 4 : 8,
+            gap: isLandscape ? 8 : 14,
+          },
+        ]}
+      >
         {/* HEADER */}
         <View style={styles.header}>
           <View style={styles.headerContent}>
-            <Text style={styles.title}>
+            <Text
+              style={[
+                styles.title,
+                {
+                  fontSize: isTablet
+                    ? 30
+                    : isSmallScreen
+                      ? 22
+                      : 25,
+                },
+              ]}
+            >
               SehatSigap
             </Text>
 
-            <Text style={styles.subtitle}>
+            <Text
+              style={styles.subtitle}
+              numberOfLines={2}
+            >
               Smart Health & Emergency Response System
             </Text>
           </View>
@@ -98,19 +342,21 @@ export default function HomeScreen({
             <ConnectionStatus status={networkStatus} />
 
             {onOpenDashboard && (
-              <Pressable
-                style={({ pressed }) => [
-                  styles.dashboardButton,
-                  pressed && styles.dashboardButtonPressed,
-                ]}
-                onPress={onOpenDashboard}
-                accessibilityRole="button"
-                accessibilityLabel="Buka Dashboard"
-              >
-                <Text style={styles.dashboardButtonText}>
-                  Dashboard
-                </Text>
-              </Pressable>
+              <Animated.View style={dashboardAnimatedStyle}>
+                <Pressable
+                  style={styles.dashboardButton}
+                  onPress={onOpenDashboard}
+                  onPressIn={handleDashboardPressIn}
+                  onPressOut={handleDashboardPressOut}
+                  accessibilityRole="button"
+                  accessibilityLabel="Buka Dashboard"
+                  hitSlop={8}
+                >
+                  <Text style={styles.dashboardButtonText}>
+                    Dashboard
+                  </Text>
+                </Pressable>
+              </Animated.View>
             )}
           </View>
         </View>
@@ -121,29 +367,61 @@ export default function HomeScreen({
         />
 
         {/* MAP */}
-        <View style={styles.mapContainer}>
+        <View
+          style={[
+            styles.mapContainer,
+            {
+              minHeight: isLandscape
+                ? 150
+                : isTablet
+                  ? 300
+                  : 250,
+            },
+          ]}
+        >
           <MapView />
         </View>
 
         {/* FOOTER */}
-        <View style={styles.footer}>
-          <Text style={styles.information}>
+        <View
+          style={[
+            styles.footer,
+            {
+              gap: isLandscape ? 6 : 10,
+              paddingBottom: isLandscape ? 4 : 12,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.information,
+              {
+                fontSize: isTablet ? 18 : 16,
+              },
+            ]}
+          >
             Butuh bantuan medis?
           </Text>
 
           <EmergencyButton
             onPress={handleEmergency}
+            disabled={isSubmitting}
           />
 
           <Text style={styles.disclaimer}>
-            Gunakan tombol ini hanya untuk keadaan darurat.
+            {isSubmitting
+              ? 'Sedang mengirim permintaan bantuan...'
+              : 'Gunakan tombol ini hanya untuk keadaan darurat.'}
           </Text>
         </View>
-
       </View>
     </SafeAreaView>
   );
 }
+
+// ==========================================
+// STYLES
+// ==========================================
 
 const styles = StyleSheet.create({
   safeArea: {
@@ -153,9 +431,6 @@ const styles = StyleSheet.create({
 
   container: {
     flex: 1,
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    gap: 14,
   },
 
   header: {
@@ -171,7 +446,6 @@ const styles = StyleSheet.create({
   },
 
   title: {
-    fontSize: 25,
     fontWeight: 'bold',
     color: colors.primary,
   },
@@ -189,16 +463,11 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
 
-  // DASHBOARD BUTTON
   dashboardButton: {
     backgroundColor: colors.primary,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 12,
-  },
-
-  dashboardButtonPressed: {
-    opacity: 0.7,
   },
 
   dashboardButtonText: {
@@ -207,21 +476,17 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 
-  // MAP
   mapContainer: {
     flex: 1,
-    minHeight: 250,
     overflow: 'hidden',
     borderRadius: 20,
   },
 
   footer: {
     gap: 10,
-    paddingBottom: 12,
   },
 
   information: {
-    fontSize: 16,
     fontWeight: '600',
     color: colors.dark,
   },

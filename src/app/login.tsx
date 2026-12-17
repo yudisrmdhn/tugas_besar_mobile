@@ -1,5 +1,4 @@
-
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 
 import {
   View,
@@ -12,10 +11,18 @@ import {
   Platform,
   ScrollView,
   ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
 
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
+  Easing,
+} from 'react-native-reanimated';
 
 import colors from '../constants/colors';
 import { loginUser } from '../services/authService';
@@ -34,7 +41,34 @@ export default function LoginScreen({
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
+  const { width } = useWindowDimensions();
+
+  const isTablet = width >= 768;
+  const isSmallScreen = width < 360;
+
+  const buttonScale = useSharedValue(1);
+
+  const animatedButtonStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: buttonScale.value }],
+  }));
+
+  const handlePressIn = useCallback(() => {
+    buttonScale.value = withTiming(0.97, {
+      duration: 120,
+      easing: Easing.out(Easing.ease),
+    });
+  }, [buttonScale]);
+
+  const handlePressOut = useCallback(() => {
+    buttonScale.value = withTiming(1, {
+      duration: 180,
+      easing: Easing.out(Easing.ease),
+    });
+  }, [buttonScale]);
+
   const handleLogin = async () => {
+    if (loading) return;
+
     if (!email.trim() || !password) {
       Alert.alert(
         'Perhatian',
@@ -58,8 +92,6 @@ export default function LoginScreen({
 
       await loginUser(email.trim(), password);
 
-      // Tampilkan notifikasi terlebih dahulu.
-      // Halaman utama dibuka setelah tombol OK ditekan.
       Alert.alert(
         'Login Berhasil',
         'Selamat datang kembali di SehatSigap!',
@@ -73,10 +105,12 @@ export default function LoginScreen({
           cancelable: false,
         }
       );
-    } catch (error: any) {
+    } catch (error: unknown) {
       Alert.alert(
         'Login Gagal',
-        error.message || 'Terjadi kesalahan saat login.'
+        error instanceof Error
+          ? error.message
+          : 'Terjadi kesalahan saat login.'
       );
     } finally {
       setLoading(false);
@@ -86,133 +120,179 @@ export default function LoginScreen({
   return (
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.keyboardContainer}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
-          contentContainerStyle={styles.container}
+          contentContainerStyle={[
+            styles.container,
+            {
+              paddingHorizontal: isTablet ? 60 : 25,
+            },
+          ]}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          <View style={styles.logo}>
-            <Ionicons
-              name="medical"
-              size={38}
-              color={colors.white}
-            />
-          </View>
-
-          <Text style={styles.title}>
-            Selamat Datang
-          </Text>
-
-          <Text style={styles.subtitle}>
-            Masuk ke akun SehatSigap Anda
-          </Text>
-
-          <View style={styles.form}>
-            <Text style={styles.label}>
-              Email
-            </Text>
-
-            <View style={styles.inputWrapper}>
+          <View
+            style={[
+              styles.content,
+              {
+                maxWidth: isTablet ? 480 : 500,
+              },
+            ]}
+          >
+            {/* LOGO */}
+            <View style={styles.logo}>
               <Ionicons
-                name="mail-outline"
-                size={20}
-                color={colors.muted}
-              />
-
-              <TextInput
-                style={styles.input}
-                placeholder="Masukkan email"
-                placeholderTextColor={colors.muted}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                autoCorrect={false}
-                value={email}
-                onChangeText={setEmail}
-                editable={!loading}
+                name="medical"
+                size={38}
+                color={colors.white}
               />
             </View>
 
-            <Text style={styles.label}>
-              Password
+            {/* HEADER */}
+            <Text
+              style={[
+                styles.title,
+                {
+                  fontSize: isSmallScreen ? 24 : isTablet ? 32 : 27,
+                },
+              ]}
+            >
+              Selamat Datang
             </Text>
 
-            <View style={styles.inputWrapper}>
-              <Ionicons
-                name="lock-closed-outline"
-                size={20}
-                color={colors.muted}
-              />
+            <Text style={styles.subtitle}>
+              Masuk ke akun SehatSigap Anda
+            </Text>
 
-              <TextInput
-                style={styles.input}
-                placeholder="Masukkan password"
-                placeholderTextColor={colors.muted}
-                secureTextEntry={!showPassword}
-                autoCapitalize="none"
-                value={password}
-                onChangeText={setPassword}
-                editable={!loading}
-              />
+            {/* FORM */}
+            <View style={styles.form}>
+              <Text style={styles.label}>Email</Text>
 
-              <Pressable
-                onPress={() =>
-                  setShowPassword(!showPassword)
-                }
-                disabled={loading}
-              >
+              <View style={styles.inputWrapper}>
                 <Ionicons
-                  name={
-                    showPassword
-                      ? 'eye-off-outline'
-                      : 'eye-outline'
-                  }
+                  name="mail-outline"
                   size={20}
                   color={colors.muted}
                 />
-              </Pressable>
+
+                <TextInput
+                  style={styles.input}
+                  placeholder="Masukkan email"
+                  placeholderTextColor={colors.muted}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="email"
+                  textContentType="emailAddress"
+                  value={email}
+                  onChangeText={setEmail}
+                  editable={!loading}
+                  accessibilityLabel="Email"
+                  returnKeyType="next"
+                />
+              </View>
+
+              <Text style={styles.label}>Password</Text>
+
+              <View style={styles.inputWrapper}>
+                <Ionicons
+                  name="lock-closed-outline"
+                  size={20}
+                  color={colors.muted}
+                />
+
+                <TextInput
+                  style={styles.input}
+                  placeholder="Masukkan password"
+                  placeholderTextColor={colors.muted}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  autoComplete="current-password"
+                  textContentType="password"
+                  value={password}
+                  onChangeText={setPassword}
+                  editable={!loading}
+                  accessibilityLabel="Password"
+                  returnKeyType="done"
+                  onSubmitEditing={handleLogin}
+                />
+
+                <Pressable
+                  onPress={() => setShowPassword((previous) => !previous)}
+                  disabled={loading}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showPassword
+                      ? 'Sembunyikan password'
+                      : 'Tampilkan password'
+                  }
+                  hitSlop={10}
+                >
+                  <Ionicons
+                    name={
+                      showPassword
+                        ? 'eye-off-outline'
+                        : 'eye-outline'
+                    }
+                    size={20}
+                    color={colors.muted}
+                  />
+                </Pressable>
+              </View>
+
+              {/* LOGIN BUTTON */}
+              <Animated.View style={animatedButtonStyle}>
+                <Pressable
+                  style={[
+                    styles.loginButton,
+                    loading && styles.disabledButton,
+                  ]}
+                  onPress={handleLogin}
+                  onPressIn={handlePressIn}
+                  onPressOut={handlePressOut}
+                  disabled={loading}
+                  accessibilityRole="button"
+                  accessibilityLabel="Masuk ke akun"
+                  accessibilityState={{ disabled: loading, busy: loading }}
+                >
+                  {loading ? (
+                    <ActivityIndicator color={colors.white} />
+                  ) : (
+                    <>
+                      <Text style={styles.loginText}>
+                        Masuk
+                      </Text>
+
+                      <Ionicons
+                        name="arrow-forward"
+                        size={19}
+                        color={colors.white}
+                      />
+                    </>
+                  )}
+                </Pressable>
+              </Animated.View>
             </View>
 
-            <Pressable
-              style={[
-                styles.loginButton,
-                loading && styles.disabledButton,
-              ]}
-              onPress={handleLogin}
-              disabled={loading}
-            >
-              {loading ? (
-                <ActivityIndicator color={colors.white} />
-              ) : (
-                <>
-                  <Text style={styles.loginText}>
-                    Masuk
-                  </Text>
-
-                  <Ionicons
-                    name="arrow-forward"
-                    size={19}
-                    color={colors.white}
-                  />
-                </>
-              )}
-            </Pressable>
-          </View>
-
-          <View style={styles.registerRow}>
-            <Text style={styles.registerText}>
-              Belum memiliki akun?{' '}
-            </Text>
-
-            <Pressable
-              onPress={onRegister}
-              disabled={loading}
-            >
-              <Text style={styles.registerLink}>
-                Daftar Sekarang
+            {/* REGISTER */}
+            <View style={styles.registerRow}>
+              <Text style={styles.registerText}>
+                Belum memiliki akun?{' '}
               </Text>
-            </Pressable>
+
+              <Pressable
+                onPress={onRegister}
+                disabled={loading}
+                accessibilityRole="button"
+                accessibilityLabel="Daftar sekarang"
+              >
+                <Text style={styles.registerLink}>
+                  Daftar Sekarang
+                </Text>
+              </Pressable>
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -226,11 +306,20 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
 
+  keyboardContainer: {
+    flex: 1,
+  },
+
   container: {
     flexGrow: 1,
     justifyContent: 'center',
-    paddingHorizontal: 25,
+    alignItems: 'center',
     paddingVertical: 30,
+  },
+
+  content: {
+    width: '100%',
+    alignSelf: 'center',
   },
 
   logo: {
@@ -245,7 +334,6 @@ const styles = StyleSheet.create({
   },
 
   title: {
-    fontSize: 27,
     fontWeight: 'bold',
     color: colors.dark,
     textAlign: 'center',
@@ -271,7 +359,7 @@ const styles = StyleSheet.create({
   },
 
   inputWrapper: {
-    height: 54,
+    minHeight: 54,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 13,
@@ -284,12 +372,14 @@ const styles = StyleSheet.create({
 
   input: {
     flex: 1,
+    minWidth: 0,
     color: colors.dark,
     fontSize: 14,
+    paddingVertical: 12,
   },
 
   loginButton: {
-    height: 54,
+    minHeight: 54,
     backgroundColor: colors.primary,
     borderRadius: 13,
     marginTop: 20,
@@ -312,6 +402,7 @@ const styles = StyleSheet.create({
   registerRow: {
     flexDirection: 'row',
     justifyContent: 'center',
+    flexWrap: 'wrap',
     marginTop: 28,
   },
 

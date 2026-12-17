@@ -13,7 +13,11 @@ export interface Location {
   speed?: number | null;
 }
 
-export type FacilityType = 'hospital' | 'ambulance' | 'clinic';
+export type FacilityType =
+  | 'hospital'
+  | 'clinic'
+  | 'pharmacy'
+  | 'ambulance';
 
 // Data fasilitas kesehatan
 export interface MedicalFacility {
