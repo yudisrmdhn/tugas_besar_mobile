@@ -1,11 +1,9 @@
 import React, { memo } from 'react';
-
 import {
   View,
   Text,
   StyleSheet,
 } from 'react-native';
-
 import { Marker } from 'react-native-maps';
 
 import type { Location } from '../types';
@@ -24,7 +22,6 @@ interface CustomMarkerProps {
   type: MarkerType;
 }
 
-// Konfigurasi ikon dan warna setiap marker.
 const markerConfig: Record<
   MarkerType,
   {
@@ -38,25 +35,21 @@ const markerConfig: Record<
     label: 'Lokasi Pengguna',
     color: colors.blue,
   },
-
   hospital: {
     symbol: '+',
     label: 'Rumah Sakit',
     color: colors.emergency,
   },
-
   clinic: {
     symbol: 'C',
     label: 'Klinik',
     color: colors.blue,
   },
-
   pharmacy: {
     symbol: 'Rx',
     label: 'Apotek',
     color: colors.primary,
   },
-
   ambulance: {
     symbol: 'A',
     label: 'Ambulans',
@@ -71,12 +64,19 @@ function CustomMarker({
 }: CustomMarkerProps) {
   const config = markerConfig[type];
 
+  const latitude = coordinate.latitude;
+  const longitude = coordinate.longitude;
+
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude)
+  ) {
+    return null;
+  }
+
   return (
     <Marker
-      coordinate={{
-        latitude: Number(coordinate.latitude),
-        longitude: Number(coordinate.longitude),
-      }}
+      coordinate={{ latitude, longitude }}
       title={title}
       description={config.label}
       tracksViewChanges={false}
@@ -111,7 +111,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     elevation: 5,
   },
-
   symbol: {
     color: colors.white,
     fontWeight: 'bold',

@@ -1,3 +1,4 @@
+
 {
   "expo": {
     "name": "SehatSigap",
@@ -20,6 +21,14 @@
       "predictiveBackGestureEnabled": false
     },
     "platforms": ["ios", "android"],
-    "plugins": ["expo-secure-store"]
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "SehatSigap membutuhkan akses lokasi untuk menampilkan posisi pengguna pada peta."
+        }
+      ]
+    ]
   }
 }

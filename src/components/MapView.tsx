@@ -2,6 +2,8 @@ import React, {
   memo,
   useMemo,
   useCallback,
+  useEffect,
+  useRef,
 } from 'react';
 
 import {
@@ -18,6 +20,7 @@ import CustomMarker from './CustomMarker';
 import colors from '../constants/colors';
 import type { Location } from '../types';
 import { useAppStore } from '../store/useAppStore';
+import { calculateAndSortFacilities } from '../utils/haversine';
 
 interface MapViewProps {
   currentLocation?: Location | null;
@@ -31,12 +34,16 @@ const DEFAULT_LOCATION: Location = {
 };
 
 function MapView({ currentLocation }: MapViewProps) {
+  const mapRef = useRef<MapViewNative | null>(null);
+
   const facilities = useAppStore(
     (state) => state.facilities
   );
 
+  // Lokasi GPS pengguna atau lokasi default sementara.
   const userLocation = currentLocation ?? DEFAULT_LOCATION;
 
+  // Posisi awal peta.
   const initialRegion = useMemo<Region>(
     () => ({
       latitude: userLocation.latitude,
@@ -47,7 +54,24 @@ function MapView({ currentLocation }: MapViewProps) {
     [userLocation.latitude, userLocation.longitude]
   );
 
-  // Hanya fasilitas yang memiliki koordinat valid ditampilkan.
+  // Pindahkan peta ketika lokasi GPS berubah.
+  useEffect(() => {
+    if (!currentLocation) return;
+
+    mapRef.current?.animateToRegion(
+      {
+        latitude: currentLocation.latitude,
+        longitude: currentLocation.longitude,
+        latitudeDelta: 0.04,
+        longitudeDelta: 0.04,
+      },
+      1000
+    );
+
+    console.log('Lokasi GPS terbaru:', currentLocation);
+  }, [currentLocation]);
+
+  // Validasi koordinat fasilitas.
   const facilitiesWithCoordinates = useMemo(
     () =>
       facilities.filter((facility) => {
@@ -68,10 +92,22 @@ function MapView({ currentLocation }: MapViewProps) {
     [facilities]
   );
 
-  // Membuat marker berdasarkan kategori fasilitas.
+  // Urutkan fasilitas dari yang terdekat dengan GPS pengguna.
+  const sortedFacilities = useMemo(() => {
+    if (!currentLocation) {
+      return facilitiesWithCoordinates;
+    }
+
+    return calculateAndSortFacilities(
+      currentLocation,
+      facilitiesWithCoordinates
+    );
+  }, [currentLocation, facilitiesWithCoordinates]);
+
+  // Membuat marker fasilitas kesehatan.
   const facilityMarkers = useMemo(
     () =>
-      facilitiesWithCoordinates.map((facility) => {
+      sortedFacilities.map((facility) => {
         const markerType: FacilityMarkerType =
           facility.type === 'hospital'
             ? 'hospital'
@@ -91,20 +127,29 @@ function MapView({ currentLocation }: MapViewProps) {
           />
         );
       }),
-    [facilitiesWithCoordinates]
+    [sortedFacilities]
   );
 
   const handleMapReady = useCallback(() => {
     console.log('Peta SehatSigap siap digunakan');
     console.log(
-      'Jumlah fasilitas dengan koordinat:',
+      'Jumlah fasilitas:',
       facilitiesWithCoordinates.length
     );
-  }, [facilitiesWithCoordinates.length]);
+
+    if (sortedFacilities.length > 0) {
+      console.log(
+        'Fasilitas terdekat:',
+        sortedFacilities[0].name,
+        sortedFacilities[0].formattedDistance
+      );
+    }
+  }, [facilitiesWithCoordinates.length, sortedFacilities]);
 
   return (
     <View style={styles.container}>
       <MapViewNative
+        ref={mapRef}
         style={styles.map}
         initialRegion={initialRegion}
         showsUserLocation={false}
@@ -122,7 +167,7 @@ function MapView({ currentLocation }: MapViewProps) {
           type="user"
         />
 
-        {/* Marker fasilitas kesehatan dari Supabase */}
+        {/* Marker fasilitas kesehatan */}
         {facilityMarkers}
       </MapViewNative>
 
@@ -137,8 +182,15 @@ function MapView({ currentLocation }: MapViewProps) {
         </Text>
 
         <Text style={styles.mapCount}>
-          {facilitiesWithCoordinates.length} fasilitas tersedia
+          {sortedFacilities.length} fasilitas tersedia
         </Text>
+
+        {sortedFacilities.length > 0 && currentLocation && (
+          <Text style={styles.nearestFacility}>
+            Terdekat: {sortedFacilities[0].name} (
+            {sortedFacilities[0].formattedDistance})
+          </Text>
+        )}
       </View>
     </View>
   );
@@ -180,5 +232,13 @@ const styles = StyleSheet.create({
     fontSize: 12,
     textAlign: 'center',
     marginTop: 4,
+  },
+
+  nearestFacility: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 5,
   },
 });

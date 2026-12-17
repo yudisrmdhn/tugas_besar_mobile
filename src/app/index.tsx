@@ -28,6 +28,8 @@ import ConnectionStatus from '../components/ConnectionStatus';
 import OfflineBanner from '../components/OfflineBanner';
 
 import { useAppStore } from '../store/useAppStore';
+import { useLocationTracking } from '../hooks/useLocationTracking';
+import { useRealtimeData } from '../hooks/useRealtimeData';
 
 import { getCurrentLocation } from '../services/locationService';
 import { createEmergencyRequest } from '../services/emergencyService';
@@ -42,6 +44,28 @@ interface HomeScreenProps {
 export default function HomeScreen({
   onOpenDashboard,
 }: HomeScreenProps) {
+
+  // ==========================================
+  // LOCATION TRACKING
+  // ==========================================
+
+  useLocationTracking();
+
+    // REALTIME EMERGENCY REQUESTS
+
+  useRealtimeData<{
+    id: string;
+    user_id?: string;
+    latitude?: number;
+    longitude?: number;
+    status?: string;
+    description?: string;
+  }>();
+
+  const currentLocation = useAppStore(
+    (state) => state.currentLocation
+  );
+
   // ==========================================
   // ZUSTAND STATE
   // ==========================================
@@ -379,7 +403,7 @@ export default function HomeScreen({
             },
           ]}
         >
-          <MapView />
+          <MapView currentLocation={currentLocation} />
         </View>
 
         {/* FOOTER */}

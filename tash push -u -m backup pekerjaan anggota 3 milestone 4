@@ -1,0 +1,23 @@
+* [33mc84cfdc[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmilestone-5-anggota-3[m[33m, [m[1;31morigin/milestone-4-anggota-2[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m, [m[1;32mmain[m[33m)[m Implement high-performance animations and micro-interactions
+* [33mded64b6[m[33m ([m[1;31morigin/milestone-4-anggota-1[m[33m)[m Implement Supabase session restoration on app startup
+* [33m8e32dfd[m improve Supabase authentication and logout flow
+*   [33m958fac7[m Gabung main (anggota 3) ke gabung-anggota
+[32m|[m[33m\[m  
+[32m|[m * [33m92a0223[m[33m ([m[1;31morigin/milestone-3-anggota-3[m[33m, [m[1;32mmilestone-3-anggota-3[m[33m)[m feat: implement RxJS pipeline and realtime integration
+* [33m|[m   [33m3e0c86a[m Gabung milestone-3-anggota-2 dengan main
+[33m|[m[35m\[m [33m\[m  
+[33m|[m [35m|[m[33m/[m  
+[33m|[m[33m/[m[35m|[m   
+[33m|[m * [33mb1962ab[m[33m ([m[1;31morigin/milestone-3-anggota-2[m[33m)[m feat: implement search UI and offline indicators
+* [35m|[m [33m58bdafe[m[33m ([m[1;31morigin/milestone-3-anggota-1[m[33m)[m Menyelesaikan implementasi Offline-First dan Cache Management Milestone 3
+* [35m|[m   [33mf46afe8[m[33m ([m[1;31morigin/milestone-2-anggota-3[m[33m)[m Merge remote-tracking branch 'origin/milestone-2-anggota-2'
+[36m|[m[1;31m\[m [35m\[m  
+[36m|[m * [35m|[m [33m110932f[m[33m ([m[1;31morigin/milestone-2-anggota-2[m[33m)[m Menyelesaikan implementasi UI dan integrasi fitur Milestone 2
+* [1;31m|[m [35m|[m [33m32ce3a4[m Menyelesaikan implementasi UI dan integrasi fitur Milestone 2
+[1;31m|[m[1;31m/[m [35m/[m  
+* [35m/[m [33mca486b5[m[33m ([m[1;31morigin/milestone-2-anggota-1[m[33m)[m Menerapkan Secure Storage dan integrasi keamanan data pengguna
+[35m|[m[35m/[m  
+*   [33m198ba2d[m Mengembangkan pengelolaan data dan state aplikasi serta integrasi fitur penedukung
+[1;32m|[m[1;33m\[m  
+[1;32m|[m * [33m7d09827[m Menambahkan perhitungan jarak menggunakan Haversine
+[1;32m|[m * [33m960ab0f[m Mengembangkan tampilan antarmuka aplikasi dan komponen SehatSigap

@@ -1,23 +1,30 @@
-import { useEffect, useRef, useState } from "react";
-import { Subject } from "rxjs";
+import { useEffect, useRef, useState } from 'react';
+import { Subject } from 'rxjs';
 import {
   debounceTime,
   distinctUntilChanged,
   switchMap,
-} from "rxjs/operators";
+} from 'rxjs/operators';
 
-import { searchService } from "../services/searchService";
+import { searchService } from '../services/searchService';
 
 export function useSearch<T>(
   items: T[],
   getSearchText: (item: T) => string
 ) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState('');
   const [results, setResults] = useState<T[]>(items);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const searchSubject = useRef(new Subject<string>());
+
+  const itemsRef = useRef(items);
+  const getSearchTextRef = useRef(getSearchText);
+
+  // Selalu gunakan data dan fungsi pencarian terbaru.
+  itemsRef.current = items;
+  getSearchTextRef.current = getSearchText;
 
   useEffect(() => {
     const subscription = searchSubject.current
@@ -28,7 +35,11 @@ export function useSearch<T>(
           setLoading(true);
           setError(null);
 
-          return searchService(items, keyword, getSearchText);
+          return searchService(
+            itemsRef.current,
+            keyword,
+            getSearchTextRef.current
+          );
         })
       )
       .subscribe({
@@ -36,14 +47,25 @@ export function useSearch<T>(
           setResults(data);
           setLoading(false);
         },
-        error: (err) => {
-          setError(err.message || "Pencarian gagal");
+        error: (err: unknown) => {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Pencarian gagal'
+          );
           setLoading(false);
         },
       });
 
-    return () => subscription.unsubscribe();
-  }, [items, getSearchText]);
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  // Perbarui hasil jika data fasilitas berubah.
+  useEffect(() => {
+    searchSubject.current.next(query);
+  }, [items]);
 
   const handleSearch = (value: string) => {
     setQuery(value);

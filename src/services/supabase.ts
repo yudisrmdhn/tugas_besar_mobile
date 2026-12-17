@@ -19,7 +19,7 @@ const supabasePublishableKey =
 
 if (!supabaseUrl || !supabasePublishableKey) {
   throw new Error(
-    'Konfigurasi Supabase belum ditemukan. Periksa file .env.'
+    '. Periksa file .env.'
   );
 }
 

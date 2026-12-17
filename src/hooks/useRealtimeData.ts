@@ -1,41 +1,52 @@
-import { useEffect, useState } from "react";
-import { realtimeData$ } from "../services/realtimeService";
-import { RealtimeEvent } from "../types/realtime.types";
+import { useEffect, useState } from 'react';
+import { realtimeData$ , subscribeEmergencyRequests } from '../services/realtimeService';
 
-export function useRealtimeData<T>() {
+interface Identifiable {
+  id: string;
+}
+
+export function useRealtimeData<T extends Identifiable>() {
   const [data, setData] = useState<T[]>([]);
 
   useEffect(() => {
-    const subscription = realtimeData$.subscribe(
-      (event: RealtimeEvent<T>) => {
-        setData((previousData) => {
-          switch (event.event) {
-            case "INSERT":
-              return [
-                ...previousData,
-                event.payload.data,
-              ];
+    // Mulai koneksi Supabase Realtime.
+    const stopRealtime = subscribeEmergencyRequests();
 
-            case "UPDATE":
-              return previousData.map((item: any) =>
-                item.id === event.payload.id
-                  ? event.payload.data
-                  : item
-              );
+    // Dengarkan event melalui RxJS.
+    const subscription = realtimeData$.subscribe((event) => {
+      const incomingData = event.payload.data as T;
 
-            case "DELETE":
-              return previousData.filter(
-                (item: any) => item.id !== event.payload.id
-              );
+      setData((previousData) => {
+        switch (event.event) {
+          case 'INSERT':
+            return [
+              ...previousData,
+              incomingData,
+            ];
 
-            default:
-              return previousData;
-          }
-        });
-      }
-    );
+          case 'UPDATE':
+            return previousData.map((item) =>
+              item.id === event.payload.id
+                ? incomingData
+                : item
+            );
 
-    return () => subscription.unsubscribe();
+          case 'DELETE':
+            return previousData.filter(
+              (item) => item.id !== event.payload.id
+            );
+
+          default:
+            return previousData;
+        }
+      });
+    });
+
+    // Bersihkan subscription dan channel ketika hook dilepas.
+    return () => {
+      subscription.unsubscribe();
+      stopRealtime();
+    };
   }, []);
 
   return { data };
