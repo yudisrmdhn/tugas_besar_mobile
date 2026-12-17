@@ -113,29 +113,44 @@ function MainNavigation() {
 export default function App() {
   const [screen, setScreen] = useState<AuthScreen>('splash');
 
-  // Saat pengguna membuka aplikasi, tampilkan Login
-  // setelah Splash selesai.
+  // Memeriksa sesi Supabase setelah Splash selesai.
   const handleSplashFinish = useCallback(async () => {
-    setScreen('login');
+    try {
+      const { data, error } = await supabase.auth.getSession();
+
+      if (error) {
+        throw error;
+      }
+
+      if (data.session) {
+        // Sesi masih aktif.
+        setScreen('main');
+      } else {
+        // Tidak ada sesi aktif.
+        setScreen('login');
+      }
+    } catch (error) {
+      console.error('Gagal memulihkan sesi:', error);
+      setScreen('login');
+    }
   }, []);
 
-  // Berpindah ke halaman Register
+  // Berpindah ke halaman Register.
   const openRegister = useCallback(() => {
     setScreen('register');
   }, []);
 
-  // Kembali ke Login
+  // Kembali ke Login.
   const openLogin = useCallback(() => {
     setScreen('login');
   }, []);
 
-  // Dipanggil setelah pengguna menekan OK
-  // pada notifikasi Login Berhasil.
+  // Dipanggil setelah login berhasil.
   const handleLoginSuccess = useCallback(() => {
     setScreen('main');
   }, []);
 
-  // Memantau logout dari Dashboard
+  // Memantau perubahan status autentikasi.
   useEffect(() => {
     const {
       data: { subscription },
