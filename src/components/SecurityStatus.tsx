@@ -69,6 +69,8 @@ function SecurityStatus({
   );
 }
 
+export default memo(SecurityStatus);
+
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
@@ -126,5 +128,3 @@ const styles = StyleSheet.create({
     color: '#DC2626',
   },
 });
-
-export default memo(SecurityStatus);

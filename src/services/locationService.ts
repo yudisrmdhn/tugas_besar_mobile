@@ -1,5 +1,4 @@
- import * as ExpoLocation from 'expo-location';
-
+import * as ExpoLocation from 'expo-location';
 import type { Location } from '../types';
 
 // ==========================================
