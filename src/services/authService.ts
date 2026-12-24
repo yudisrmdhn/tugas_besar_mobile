@@ -5,33 +5,56 @@ import { supabase } from './supabase';
 // INPUT VALIDATION
 // ==========================================
 
+// Normalisasi email agar konsisten
 const normalizeEmail = (email: string): string => {
   return email.trim().toLowerCase();
 };
 
+// Validasi email
+const validateEmail = (email: string): void => {
+  const normalizedEmail = normalizeEmail(email);
+
+  if (!normalizedEmail) {
+    throw new Error('Email wajib diisi.');
+  }
+
+  if (
+    normalizedEmail.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+  ) {
+    throw new Error('Format email tidak valid.');
+  }
+};
+
+// Validasi input registrasi
 const validateRegistrationInput = (
   name: string,
   email: string,
   phone: string,
   password: string
 ): void => {
-  if (!name.trim()) {
+  const normalizedName = name.trim();
+  const normalizedPhone = phone.trim();
+
+  if (!normalizedName) {
     throw new Error('Nama lengkap wajib diisi.');
   }
 
-  if (!email.trim()) {
-    throw new Error('Email wajib diisi.');
+  if (normalizedName.length > 100) {
+    throw new Error('Nama maksimal 100 karakter.');
   }
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-    throw new Error('Format email tidak valid.');
-  }
+  validateEmail(email);
 
-  if (!phone.trim()) {
+  if (!normalizedPhone) {
     throw new Error('Nomor telepon wajib diisi.');
   }
 
-  if (!password) {
+  if (normalizedPhone.length > 20) {
+    throw new Error('Nomor telepon maksimal 20 karakter.');
+  }
+
+  if (!password || !password.trim()) {
     throw new Error('Password wajib diisi.');
   }
 };
@@ -71,7 +94,11 @@ export async function registerUser(
 
     return data;
   } catch (error) {
-    console.error('Registrasi gagal:', error);
+    console.error(
+      'Registrasi gagal:',
+      error instanceof Error ? error.message : error
+    );
+
     throw error;
   }
 }
@@ -85,11 +112,9 @@ export async function loginUser(
   password: string
 ) {
   try {
-    if (!email.trim()) {
-      throw new Error('Email wajib diisi.');
-    }
+    validateEmail(email);
 
-    if (!password) {
+    if (!password || !password.trim()) {
       throw new Error('Password wajib diisi.');
     }
 
@@ -105,7 +130,11 @@ export async function loginUser(
 
     return data;
   } catch (error) {
-    console.error('Login gagal:', error);
+    console.error(
+      'Login gagal:',
+      error instanceof Error ? error.message : error
+    );
+
     throw error;
   }
 }
@@ -122,7 +151,11 @@ export async function logoutUser(): Promise<void> {
       throw error;
     }
   } catch (error) {
-    console.error('Logout gagal:', error);
+    console.error(
+      'Logout gagal:',
+      error instanceof Error ? error.message : error
+    );
+
     throw error;
   }
 }
@@ -144,7 +177,7 @@ export async function getCurrentSession() {
   } catch (error) {
     console.error(
       'Gagal mengambil sesi pengguna:',
-      error
+      error instanceof Error ? error.message : error
     );
 
     throw error;
@@ -168,7 +201,7 @@ export async function getCurrentUser() {
   } catch (error) {
     console.error(
       'Gagal mengambil data pengguna:',
-      error
+      error instanceof Error ? error.message : error
     );
 
     throw error;

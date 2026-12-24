@@ -1,3 +1,4 @@
+
 import { supabase } from './supabase';
 
 import type {
@@ -22,6 +23,10 @@ interface EmergencyRow {
   created_at: string;
 }
 
+// Kolom yang diperlukan oleh frontend
+const EMERGENCY_COLUMNS =
+  'id, user_id, latitude, longitude, status, description, assigned_ambulance_id, nearest_hospital_id, created_at';
+
 // ==========================================
 // MAP DATABASE TO FRONTEND MODEL
 // ==========================================
@@ -31,15 +36,12 @@ const mapEmergencyRequest = (
 ): EmergencyRequest => ({
   id: row.id,
   userId: row.user_id,
-
   location: {
     latitude: Number(row.latitude),
     longitude: Number(row.longitude),
   },
-
   status: row.status,
   createdAt: row.created_at,
-
   description: row.description ?? undefined,
   assignedAmbulanceId:
     row.assigned_ambulance_id ?? undefined,
@@ -52,16 +54,38 @@ const mapEmergencyRequest = (
 // ==========================================
 
 const validateLocation = (location: Location): void => {
+  if (!location) {
+    throw new Error('Lokasi pengguna tidak ditemukan.');
+  }
+
+  const { latitude, longitude } = location;
+
   if (
-    !Number.isFinite(location.latitude) ||
-    !Number.isFinite(location.longitude) ||
-    location.latitude < -90 ||
-    location.latitude > 90 ||
-    location.longitude < -180 ||
-    location.longitude > 180
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180
   ) {
     throw new Error('Koordinat lokasi tidak valid.');
   }
+};
+
+// ==========================================
+// NORMALIZE DESCRIPTION
+// ==========================================
+
+const normalizeDescription = (
+  description?: string
+): string | null => {
+  if (description === undefined || description === null) {
+    return null;
+  }
+
+  const normalizedDescription = description.trim();
+
+  return normalizedDescription || null;
 };
 
 // ==========================================
@@ -72,6 +96,11 @@ const getAuthenticatedUser = async () => {
   const { data, error } = await supabase.auth.getUser();
 
   if (error) {
+    console.error(
+      'Gagal memverifikasi pengguna:',
+      error.message
+    );
+
     throw error;
   }
 
@@ -92,76 +121,71 @@ export async function createEmergencyRequest(
   location: Location,
   description?: string
 ): Promise<EmergencyRequest> {
-  try {
-    validateLocation(location);
+  validateLocation(location);
 
-    const user = await getAuthenticatedUser();
+  const user = await getAuthenticatedUser();
 
-    const { data, error } = await supabase
-      .from('emergency_requests')
-      .insert({
-        user_id: user.id,
-        latitude: location.latitude,
-        longitude: location.longitude,
-        status: 'pending',
-        description: description?.trim() || null,
-      })
-      .select('*')
-      .single();
+  const normalizedDescription =
+    normalizeDescription(description);
 
-    if (error) {
-      throw error;
-    }
+  const { data, error } = await supabase
+    .from('emergency_requests')
+    .insert({
+      user_id: user.id,
+      latitude: location.latitude,
+      longitude: location.longitude,
+      status: 'pending',
+      description: normalizedDescription,
+    })
+    .select(EMERGENCY_COLUMNS)
+    .single();
 
-    if (!data) {
-      throw new Error(
-        'Permintaan darurat gagal disimpan.'
-      );
-    }
-
-    return mapEmergencyRequest(data as EmergencyRow);
-  } catch (error) {
+  if (error) {
     console.error(
       'Gagal membuat permintaan darurat:',
-      error
+      error.message
     );
 
     throw error;
   }
+
+  if (!data) {
+    throw new Error(
+      'Permintaan darurat gagal disimpan.'
+    );
+  }
+
+  return mapEmergencyRequest(data as EmergencyRow);
 }
 
 // ==========================================
-// GET USER EMERGENCY REQUESTS
+// GET ALL USER EMERGENCY REQUESTS
 // ==========================================
 
 export async function getMyEmergencyRequests():
   Promise<EmergencyRequest[]> {
-  try {
-    const user = await getAuthenticatedUser();
+  const user = await getAuthenticatedUser();
 
-    const { data, error } = await supabase
-      .from('emergency_requests')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', {
-        ascending: false,
-      });
+  const { data, error } = await supabase
+    .from('emergency_requests')
+    .select(EMERGENCY_COLUMNS)
+    .eq('user_id', user.id)
+    .order('created_at', {
+      ascending: false,
+    });
 
-    if (error) {
-      throw error;
-    }
-
-    return (data ?? []).map((row) =>
-      mapEmergencyRequest(row as EmergencyRow)
-    );
-  } catch (error) {
+  if (error) {
     console.error(
-      'Gagal mengambil riwayat permintaan darurat:',
-      error
+      'Gagal mengambil riwayat emergency:',
+      error.message
     );
 
     throw error;
   }
+
+  return (data ?? []).map((row) =>
+    mapEmergencyRequest(row as EmergencyRow)
+  );
 }
 
 // ==========================================
@@ -170,34 +194,72 @@ export async function getMyEmergencyRequests():
 
 export async function getLatestEmergencyRequest():
   Promise<EmergencyRequest | null> {
-  try {
-    const user = await getAuthenticatedUser();
+  const user = await getAuthenticatedUser();
 
-    const { data, error } = await supabase
-      .from('emergency_requests')
-      .select('*')
-      .eq('user_id', user.id)
-      .order('created_at', {
-        ascending: false,
-      })
-      .limit(1)
-      .maybeSingle();
+  const { data, error } = await supabase
+    .from('emergency_requests')
+    .select(EMERGENCY_COLUMNS)
+    .eq('user_id', user.id)
+    .order('created_at', {
+      ascending: false,
+    })
+    .limit(1)
+    .maybeSingle();
 
-    if (error) {
-      throw error;
-    }
-
-    if (!data) {
-      return null;
-    }
-
-    return mapEmergencyRequest(data as EmergencyRow);
-  } catch (error) {
+  if (error) {
     console.error(
       'Gagal mengambil permintaan darurat terbaru:',
-      error
+      error.message
     );
 
     throw error;
   }
+
+  return data
+    ? mapEmergencyRequest(data as EmergencyRow)
+    : null;
+}
+
+// ==========================================
+// SUBSCRIBE TO REQUEST CHANGES
+// ==========================================
+
+export function subscribeToMyEmergencyRequests(
+  userId: string,
+  onChange: () => void
+) {
+  if (!userId.trim()) {
+    throw new Error(
+      'User ID diperlukan untuk berlangganan Realtime.'
+    );
+  }
+
+  return supabase
+    .channel(`emergency-requests-${userId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'emergency_requests',
+        filter: `user_id=eq.${userId}`,
+      },
+      () => {
+        onChange();
+      }
+    )
+    .subscribe((status, error) => {
+      if (status === 'CHANNEL_ERROR') {
+        console.error(
+          'Realtime emergency mengalami error:',
+          error?.message
+        );
+      }
+
+      if (status === 'TIMED_OUT') {
+        console.error(
+          'Koneksi Realtime emergency mengalami timeout.'
+        );
+      }
+    });
 }

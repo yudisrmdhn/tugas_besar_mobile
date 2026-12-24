@@ -9,6 +9,7 @@ import {
   View,
   ActivityIndicator,
   StyleSheet,
+  Alert,
 } from 'react-native';
 
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -21,6 +22,10 @@ import {
   createBottomTabNavigator,
 } from '@react-navigation/bottom-tabs';
 
+import {
+  createNativeStackNavigator,
+} from '@react-navigation/native-stack';
+
 import { Ionicons } from '@expo/vector-icons';
 
 import SplashScreen from './src/app/splash';
@@ -30,127 +35,238 @@ import RegisterScreen from './src/app/register';
 import HomeScreen from './src/app/index';
 import DashboardScreen from './src/app/dashboard';
 import EmergencyScreen from './src/app/emergency';
+import ProfileScreen from './src/app/profile';
+import AdminScreen from './src/app/admin';
 
 import colors from './src/constants/colors';
 import { supabase } from './src/services/supabase';
 
 const Tab = createBottomTabNavigator();
+const Stack = createNativeStackNavigator();
 
-type AuthScreen = 'splash' | 'login' | 'register' | 'main';
+type AuthScreen =
+  | 'splash'
+  | 'login'
+  | 'register'
+  | 'main'
+  | 'admin'
+  | 'loading';
+
+type AppRole = 'user' | 'admin';
+
+// ==========================================
+// AMBIL ROLE PENGGUNA DARI SUPABASE
+// ==========================================
+
+async function getUserRole(userId: string): Promise<AppRole> {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('role')
+    .eq('id', userId)
+    .single();
+
+  if (error) {
+    throw error;
+  }
+
+  if (data.role !== 'user' && data.role !== 'admin') {
+    throw new Error('Role akun tidak memiliki akses ke aplikasi.');
+  }
+
+  return data.role;
+}
+
+// ==========================================
+// BOTTOM TAB NAVIGATION
+// ==========================================
+
+function TabNavigation() {
+  return (
+    <Tab.Navigator
+      screenOptions={({ route }) => ({
+        headerShown: false,
+
+        tabBarActiveTintColor: colors.primary,
+        tabBarInactiveTintColor: colors.muted,
+
+        tabBarStyle: {
+          backgroundColor: colors.white,
+          borderTopColor: colors.border,
+          height: 65,
+          paddingTop: 8,
+          paddingBottom: 8,
+        },
+
+        tabBarLabelStyle: {
+          fontSize: 12,
+          fontWeight: '600',
+        },
+
+        tabBarIcon: ({ focused, color, size }) => {
+          let iconName: keyof typeof Ionicons.glyphMap;
+
+          if (route.name === 'Home') {
+            iconName = focused
+              ? 'home'
+              : 'home-outline';
+          } else if (route.name === 'Dashboard') {
+            iconName = focused
+              ? 'grid'
+              : 'grid-outline';
+          } else {
+            iconName = focused
+              ? 'alert-circle'
+              : 'alert-circle-outline';
+          }
+
+          return (
+            <Ionicons
+              name={iconName}
+              size={size}
+              color={color}
+            />
+          );
+        },
+      })}
+    >
+      <Tab.Screen
+        name="Home"
+        component={HomeScreen}
+        options={{ tabBarLabel: 'Home' }}
+      />
+
+      <Tab.Screen
+        name="Dashboard"
+        component={DashboardScreen}
+        options={{ tabBarLabel: 'Dashboard' }}
+      />
+
+      <Tab.Screen
+        name="Emergency"
+        component={EmergencyScreen}
+        options={{ tabBarLabel: 'Emergency' }}
+      />
+    </Tab.Navigator>
+  );
+}
+
+// ==========================================
+// MAIN NAVIGATION: TAB + PROFILE
+// ==========================================
 
 function MainNavigation() {
   return (
     <NavigationContainer>
-      <Tab.Navigator
-        screenOptions={({ route }) => ({
+      <Stack.Navigator
+        initialRouteName="MainTabs"
+        screenOptions={{
           headerShown: false,
-
-          tabBarActiveTintColor: colors.primary,
-          tabBarInactiveTintColor: colors.muted,
-
-          tabBarStyle: {
-            backgroundColor: colors.white,
-            borderTopColor: colors.border,
-            height: 65,
-            paddingTop: 8,
-            paddingBottom: 8,
-          },
-
-          tabBarLabelStyle: {
-            fontSize: 12,
-            fontWeight: '600',
-          },
-
-          tabBarIcon: ({ focused, color, size }) => {
-            let iconName: keyof typeof Ionicons.glyphMap;
-
-            if (route.name === 'Home') {
-              iconName = focused
-                ? 'home'
-                : 'home-outline';
-            } else if (route.name === 'Dashboard') {
-              iconName = focused
-                ? 'grid'
-                : 'grid-outline';
-            } else {
-              iconName = focused
-                ? 'alert-circle'
-                : 'alert-circle-outline';
-            }
-
-            return (
-              <Ionicons
-                name={iconName}
-                size={size}
-                color={color}
-              />
-            );
-          },
-        })}
+          animation: 'slide_from_right',
+        }}
       >
-        <Tab.Screen
-          name="Home"
-          component={HomeScreen}
-          options={{ tabBarLabel: 'Home' }}
+        <Stack.Screen
+          name="MainTabs"
+          component={TabNavigation}
         />
 
-        <Tab.Screen
-          name="Dashboard"
-          component={DashboardScreen}
-          options={{ tabBarLabel: 'Dashboard' }}
-        />
-
-        <Tab.Screen
-          name="Emergency"
-          component={EmergencyScreen}
-          options={{ tabBarLabel: 'Emergency' }}
-        />
-      </Tab.Navigator>
+        <Stack.Screen
+          name="Profile"
+          options={{
+            headerShown: false,
+          }}
+        >
+          {({ navigation }) => (
+            <ProfileScreen
+              onBack={() => navigation.goBack()}
+            />
+          )}
+        </Stack.Screen>
+      </Stack.Navigator>
     </NavigationContainer>
   );
 }
 
+// ==========================================
+// MAIN APP
+// ==========================================
+
 export default function App() {
   const [screen, setScreen] = useState<AuthScreen>('splash');
 
-  // Memeriksa sesi Supabase setelah Splash selesai.
-  const handleSplashFinish = useCallback(async () => {
-    try {
-      const { data, error } = await supabase.auth.getSession();
+  // ==========================================
+  // PERIKSA SESI DAN ROLE
+  // ==========================================
 
-      if (error) {
-        throw error;
+  const checkUserAccess = useCallback(async () => {
+    setScreen('loading');
+
+    try {
+      const {
+        data: { session },
+        error,
+      } = await supabase.auth.getSession();
+
+      if (error) throw error;
+
+      if (!session?.user) {
+        setScreen('login');
+        return;
       }
 
-      if (data.session) {
-        // Sesi masih aktif.
-        setScreen('main');
+      const role = await getUserRole(session.user.id);
+
+      if (role === 'admin') {
+        setScreen('admin');
       } else {
-        // Tidak ada sesi aktif.
-        setScreen('login');
+        setScreen('main');
       }
     } catch (error) {
-      console.error('Gagal memulihkan sesi:', error);
+      console.error('Gagal memeriksa akses:', error);
+
+      Alert.alert(
+        'Akses Gagal',
+        error instanceof Error
+          ? error.message
+          : 'Tidak dapat memeriksa role akun.'
+      );
+
+      await supabase.auth.signOut();
       setScreen('login');
     }
   }, []);
 
-  // Berpindah ke halaman Register.
+  // ==========================================
+  // SPLASH FINISH
+  // ==========================================
+
+  const handleSplashFinish = useCallback(async () => {
+    await checkUserAccess();
+  }, [checkUserAccess]);
+
+  // ==========================================
+  // REGISTER
+  // ==========================================
+
   const openRegister = useCallback(() => {
     setScreen('register');
   }, []);
 
-  // Kembali ke Login.
   const openLogin = useCallback(() => {
     setScreen('login');
   }, []);
 
-  // Dipanggil setelah login berhasil.
-  const handleLoginSuccess = useCallback(() => {
-    setScreen('main');
-  }, []);
+  // ==========================================
+  // LOGIN BERHASIL
+  // ==========================================
 
-  // Memantau perubahan status autentikasi.
+  const handleLoginSuccess = useCallback(async () => {
+    await checkUserAccess();
+  }, [checkUserAccess]);
+
+  // ==========================================
+  // AUTH STATE LISTENER
+  // ==========================================
+
   useEffect(() => {
     const {
       data: { subscription },
@@ -164,6 +280,10 @@ export default function App() {
       subscription.unsubscribe();
     };
   }, []);
+
+  // ==========================================
+  // RENDER
+  // ==========================================
 
   return (
     <SafeAreaProvider>
@@ -186,9 +306,31 @@ export default function App() {
         />
       )}
 
+      {screen === 'loading' && (
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator
+            size="large"
+            color={colors.primary}
+          />
+        </View>
+      )}
+
       {screen === 'main' && (
         <MainNavigation />
+      )}
+
+      {screen === 'admin' && (
+        <AdminScreen />
       )}
     </SafeAreaProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    backgroundColor: colors.background,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+});

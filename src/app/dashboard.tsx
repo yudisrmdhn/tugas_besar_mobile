@@ -13,13 +13,14 @@ import {
   ScrollView,
   Pressable,
   ActivityIndicator,
-  Alert,
   useWindowDimensions,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
 
 import Animated, {
   Easing,
@@ -40,7 +41,6 @@ import DocumentStatus from '../components/DocumentStatus';
 import { useAppStore } from '../store/useAppStore';
 import colors from '../constants/colors';
 import type { MedicalFacility } from '../types';
-import { supabase } from '../services/supabase';
 import { getMedicalFacilities } from '../services/facilityService';
 
 type FacilityFilter =
@@ -227,6 +227,7 @@ const AnimatedFilterButton = memo(
 
 export default function DashboardScreen() {
   const { width, height } = useWindowDimensions();
+  const navigation = useNavigation<any>();
 
   // Responsivitas layar
   const isLandscape = width > height;
@@ -242,9 +243,6 @@ export default function DashboardScreen() {
 
   const [activeFilter, setActiveFilter] =
     useState<FacilityFilter>('all');
-
-  const [isLoggingOut, setIsLoggingOut] =
-    useState(false);
 
   // Zustand Store
   const networkStatus = useAppStore(
@@ -326,62 +324,6 @@ export default function DashboardScreen() {
     },
     []
   );
-
-  // ========================================
-  // LOGOUT
-  // ========================================
-
-  const handleLogout = useCallback(() => {
-    if (isLoggingOut) return;
-
-    Alert.alert(
-      'Konfirmasi Logout',
-      'Apakah kamu yakin ingin keluar dari akun?',
-      [
-        {
-          text: 'Batal',
-          style: 'cancel',
-        },
-        {
-          text: 'Logout',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              setIsLoggingOut(true);
-
-              const { error } =
-                await supabase.auth.signOut();
-
-              if (error) {
-                Alert.alert(
-                  'Logout Gagal',
-                  error.message
-                );
-                return;
-              }
-
-              Alert.alert(
-                'Logout Berhasil',
-                'Kamu telah berhasil keluar dari akun SehatSigap.',
-                [{ text: 'OK' }],
-                { cancelable: false }
-              );
-            } catch (error: unknown) {
-              const message =
-                error instanceof Error
-                  ? error.message
-                  : 'Terjadi kesalahan saat logout.';
-
-              Alert.alert('Logout Gagal', message);
-            } finally {
-              setIsLoggingOut(false);
-            }
-          },
-        },
-      ],
-      { cancelable: true }
-    );
-  }, [isLoggingOut]);
 
   // ========================================
   // INITIALIZATION & OFFLINE CACHE
@@ -560,7 +502,25 @@ export default function DashboardScreen() {
               </Text>
             </View>
 
-            <ConnectionStatus status={networkStatus} />
+            <View style={styles.headerActions}>
+              <Pressable
+                onPress={() => navigation.getParent()?.navigate('Profile')}
+                accessibilityRole="button"
+                accessibilityLabel="Buka profil akun"
+                style={({ pressed }) => [
+                  styles.profileButton,
+                  pressed && styles.profileButtonPressed,
+                ]}
+              >
+                <Ionicons
+                  name="person-circle-outline"
+                  size={29}
+                  color={colors.primary}
+                />
+              </Pressable>
+
+              <ConnectionStatus status={networkStatus} />
+            </View>
           </View>
 
           {/* EMERGENCY INFORMATION */}
@@ -755,37 +715,6 @@ export default function DashboardScreen() {
             </Text>
           </View>
 
-          {/* LOGOUT */}
-
-          <Pressable
-            onPress={handleLogout}
-            disabled={isLoggingOut}
-            accessibilityRole="button"
-            accessibilityLabel="Logout dari akun"
-            accessibilityState={{
-              disabled: isLoggingOut,
-            }}
-            style={({ pressed }) => [
-              styles.logoutButton,
-              isLoggingOut && styles.logoutDisabled,
-              pressed && !isLoggingOut && styles.logoutPressed,
-            ]}
-          >
-            {isLoggingOut ? (
-              <ActivityIndicator color="#E5484D" />
-            ) : (
-              <>
-                <Text style={styles.logoutIcon}>
-                  ↪
-                </Text>
-
-                <Text style={styles.logoutText}>
-                  Logout
-                </Text>
-              </>
-            )}
-          </Pressable>
-
           {/* FOOTER */}
 
           <Text style={styles.footer}>
@@ -836,6 +765,27 @@ const styles = StyleSheet.create({
   headerContent: {
     flex: 1,
     minWidth: 0,
+  },
+
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+
+  profileButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  profileButtonPressed: {
+    opacity: 0.7,
   },
 
   greeting: {
@@ -1097,39 +1047,6 @@ const styles = StyleSheet.create({
     color: colors.dark,
     lineHeight: 17,
     marginTop: 5,
-  },
-
-  // LOGOUT
-
-  logoutButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#FEECEC',
-    padding: 14,
-    borderRadius: 12,
-    marginTop: 5,
-  },
-
-  logoutDisabled: {
-    opacity: 0.6,
-  },
-
-  logoutPressed: {
-    opacity: 0.7,
-  },
-
-  logoutIcon: {
-    fontSize: 21,
-    color: '#E5484D',
-    marginRight: 8,
-    fontWeight: 'bold',
-  },
-
-  logoutText: {
-    color: '#E5484D',
-    fontWeight: '700',
-    fontSize: 14,
   },
 
   // FOOTER
