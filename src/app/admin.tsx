@@ -21,6 +21,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import { supabase } from '../services/supabase';
+import { useAppStore } from '../store/useAppStore';
 
 interface EmergencyRequest {
   id: string;
@@ -40,37 +41,65 @@ export default function AdminScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterStatus>('all');
+  const networkStatus = useAppStore(state => state.networkStatus);
 
-  // ==========================================
-  // LOAD EMERGENCY REQUESTS
-  // ==========================================
+  const mountedRef = React.useRef(true);
+  const loadingRef = React.useRef(false);
+  const processingRef = React.useRef<string | null>(null);
 
-  const loadRequests = useCallback(async () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // Ambil data hanya saat perangkat terhubung ke internet.
+  const loadRequests = useCallback(async (manual = false) => {
+    if (networkStatus !== 'online') {
+      if (mountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+        if (manual) {
+          Alert.alert('Tidak Ada Koneksi', 'Hubungkan perangkat ke internet untuk memperbarui permintaan.');
+        }
+      }
+      return;
+    }
+
+    if (loadingRef.current) return;
+    loadingRef.current = true;
+    if (mountedRef.current && manual) setRefreshing(true);
+
     try {
       const { data, error } = await supabase
         .from('emergency_requests')
-        .select('*')
+        .select('id, user_id, latitude, longitude, status, description, created_at')
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-
-      setRequests(data ?? []);
+      if (mountedRef.current) setRequests((data ?? []) as EmergencyRequest[]);
     } catch (error) {
       console.error('Gagal mengambil permintaan:', error);
-
-      Alert.alert(
-        'Gagal Memuat Data',
-        'Permintaan darurat tidak dapat dimuat.'
-      );
+      if (mountedRef.current) {
+        Alert.alert('Gagal Memuat Data', 'Permintaan darurat tidak dapat dimuat. Periksa koneksi dan izin akses Admin.');
+      }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      loadingRef.current = false;
+      if (mountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, []);
+  }, [networkStatus]);
 
   useEffect(() => {
-    loadRequests();
-  }, [loadRequests]);
+    if (networkStatus === 'online') {
+      void loadRequests();
+    } else {
+      setLoading(false);
+    }
+  }, [networkStatus, loadRequests]);
 
   // ==========================================
   // STATISTICS
@@ -97,13 +126,19 @@ export default function AdminScreen() {
   // UPDATE REQUEST STATUS
   // ==========================================
 
-  const updateRequestStatus = async (
+  const updateRequestStatus = useCallback(async (
     id: string,
     status: 'accepted' | 'rejected'
   ) => {
-    try {
-      setProcessingId(id);
+    if (networkStatus !== 'online') {
+      Alert.alert('Tidak Ada Koneksi', 'Status permintaan hanya dapat diperbarui saat online.');
+      return;
+    }
+    if (processingRef.current !== null) return;
 
+    processingRef.current = id;
+    setProcessingId(id);
+    try {
       const { data, error } = await supabase
         .from('emergency_requests')
         .update({ status })
@@ -112,44 +147,28 @@ export default function AdminScreen() {
         .select('id');
 
       if (error) throw error;
-
       if (!data || data.length === 0) {
-        Alert.alert(
-          'Permintaan Berubah',
-          'Permintaan ini sudah diproses atau tidak dapat diperbarui.'
-        );
-
+        Alert.alert('Permintaan Berubah', 'Permintaan ini sudah diproses atau tidak dapat diperbarui.');
         await loadRequests();
         return;
       }
 
-      setRequests(previous =>
-        previous.map(request =>
-          request.id === id
-            ? { ...request, status }
-            : request
-        )
-      );
-
-      Alert.alert(
-        'Berhasil',
-        status === 'accepted'
-          ? 'Permintaan berhasil diterima.'
-          : 'Permintaan berhasil ditolak.'
-      );
+      setRequests(previous => previous.map(request =>
+        request.id === id ? { ...request, status } : request
+      ));
+      Alert.alert('Berhasil', status === 'accepted'
+        ? 'Permintaan berhasil diterima.'
+        : 'Permintaan berhasil ditolak.');
     } catch (error) {
       console.error('Gagal memperbarui status:', error);
-
-      Alert.alert(
-        'Gagal',
-        'Status tidak dapat diperbarui. Periksa koneksi dan izin akses.'
-      );
+      Alert.alert('Gagal', 'Status tidak dapat diperbarui. Periksa koneksi dan izin akses.');
     } finally {
-      setProcessingId(null);
+      processingRef.current = null;
+      if (mountedRef.current) setProcessingId(null);
     }
-  };
+  }, [networkStatus, loadRequests]);
 
-  const confirmDecision = (
+  const confirmDecision = useCallback((
     id: string,
     status: 'accepted' | 'rejected'
   ) => {
@@ -167,7 +186,7 @@ export default function AdminScreen() {
         },
       ]
     );
-  };
+  }, [updateRequestStatus]);
 
   // ==========================================
   // LOGOUT
@@ -237,7 +256,7 @@ export default function AdminScreen() {
   // REQUEST CARD
   // ==========================================
 
-  const renderRequest = ({ item }: { item: EmergencyRequest }) => {
+  const renderRequest = useCallback(({ item }: { item: EmergencyRequest }) => {
     const status = getStatusStyle(item.status);
     const isPending = item.status === 'pending';
     const isProcessing = processingId === item.id;
@@ -344,7 +363,7 @@ export default function AdminScreen() {
         )}
       </View>
     );
-  };
+  }, [processingId, confirmDecision]);
 
   // ==========================================
   // MAIN RENDER
@@ -356,6 +375,7 @@ export default function AdminScreen() {
 
       <FlatList
         data={filteredRequests}
+        extraData={processingId}
         keyExtractor={item => item.id}
         renderItem={renderRequest}
         contentContainerStyle={styles.listContent}
@@ -364,14 +384,19 @@ export default function AdminScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => {
-              setRefreshing(true);
-              loadRequests();
+              void loadRequests(true);
             }}
             tintColor="#15966B"
           />
         }
         ListHeaderComponent={
           <View>
+            {networkStatus !== 'online' && (
+              <View style={styles.offlineNotice}>
+                <Ionicons name="cloud-offline-outline" size={16} color="#B45309" />
+                <Text style={styles.offlineNoticeText}>Offline — data yang tampil mungkin belum terbaru.</Text>
+              </View>
+            )}
             {/* HEADER */}
             <View style={styles.header}>
               <View>
@@ -389,6 +414,9 @@ export default function AdminScreen() {
               </View>
 
               <Pressable
+                testID="admin-logout-button"
+                accessibilityRole="button"
+                accessibilityLabel="Logout Admin"
                 style={styles.logoutButton}
                 onPress={handleLogout}
               >
@@ -467,8 +495,7 @@ export default function AdminScreen() {
               <Pressable
                 style={styles.refreshButton}
                 onPress={() => {
-                  setRefreshing(true);
-                  loadRequests();
+                  void loadRequests(true);
                 }}
               >
                 <Ionicons name="refresh" size={18} color="#15966B" />
@@ -852,5 +879,19 @@ const styles = StyleSheet.create({
     color: '#82918B',
     fontSize: 12,
     marginTop: 6,
+  },
+  offlineNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEF3C7',
+    padding: 11,
+    borderRadius: 10,
+    marginBottom: 14,
+  },
+  offlineNoticeText: {
+    flex: 1,
+    color: '#92400E',
+    fontSize: 11,
   },
 });

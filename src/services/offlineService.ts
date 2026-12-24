@@ -66,16 +66,9 @@ export const saveCache = async <T>(
       throw new Error('Data cache tidak dapat dikonversi ke JSON.');
     }
 
-    await AsyncStorage.setItem(
-      storageKey,
-      jsonData
-    );
+    await AsyncStorage.setItem(storageKey, jsonData);
   } catch (error) {
-    console.error(
-      `Gagal menyimpan cache ${key}:`,
-      error
-    );
-
+    console.error(`Gagal menyimpan cache ${key}:`, error);
     throw error;
   }
 };
@@ -95,9 +88,7 @@ export const getCache = async <T>(
       throw new Error('Durasi cache tidak valid.');
     }
 
-    const storedData = await AsyncStorage.getItem(
-      storageKey
-    );
+    const storedData = await AsyncStorage.getItem(storageKey);
 
     if (storedData === null) {
       return null;
@@ -108,29 +99,21 @@ export const getCache = async <T>(
     try {
       parsedData = JSON.parse(storedData);
     } catch {
-      console.warn(
-        `Cache rusak dan akan dihapus: ${key}`
-      );
-
+      console.warn(`Cache rusak dan akan dihapus: ${key}`);
       await AsyncStorage.removeItem(storageKey);
       return null;
     }
 
     if (!isValidCache<T>(parsedData)) {
-      console.warn(
-        `Format cache tidak valid: ${key}`
-      );
-
+      console.warn(`Format cache tidak valid: ${key}`);
       await AsyncStorage.removeItem(storageKey);
       return null;
     }
 
     const savedTime = Date.parse(parsedData.savedAt);
-    const currentTime = Date.now();
+    const cacheAge = Date.now() - savedTime;
 
-    const cacheAge = currentTime - savedTime;
-
-    // Cache dengan waktu masa depan dianggap tidak valid
+    // Cache dengan waktu masa depan atau melewati TTL tidak valid
     if (cacheAge < 0 || cacheAge > ttl) {
       await AsyncStorage.removeItem(storageKey);
       return null;
@@ -138,11 +121,7 @@ export const getCache = async <T>(
 
     return parsedData;
   } catch (error) {
-    console.error(
-      `Gagal membaca cache ${key}:`,
-      error
-    );
-
+    console.error(`Gagal membaca cache ${key}:`, error);
     return null;
   }
 };
@@ -159,11 +138,7 @@ export const deleteCache = async (
 
     await AsyncStorage.removeItem(storageKey);
   } catch (error) {
-    console.error(
-      `Gagal menghapus cache ${key}:`,
-      error
-    );
-
+    console.error(`Gagal menghapus cache ${key}:`, error);
     throw error;
   }
 };
@@ -186,36 +161,19 @@ export const clearAllCache = async (): Promise<void> => {
 
     await AsyncStorage.multiRemove(cacheKeys);
   } catch (error) {
-    console.error(
-      'Gagal menghapus seluruh cache:',
-      error
-    );
-
+    console.error('Gagal menghapus seluruh cache:', error);
     throw error;
   }
 };
 
 // ==========================================
-// CHECK CACHE EXISTENCE
+// CHECK CACHE VALIDITY
 // ==========================================
 
 export const hasCache = async (
   key: string
 ): Promise<boolean> => {
-  try {
-    const storageKey = getCacheKey(key);
+  const cachedData = await getCache<unknown>(key);
 
-    const storedData = await AsyncStorage.getItem(
-      storageKey
-    );
-
-    return storedData !== null;
-  } catch (error) {
-    console.error(
-      `Gagal memeriksa cache ${key}:`,
-      error
-    );
-
-    return false;
-  }
+  return cachedData !== null;
 };

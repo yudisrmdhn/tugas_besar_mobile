@@ -1,7 +1,7 @@
+
 import React, {
   memo,
   useCallback,
-  useEffect,
   useMemo,
   useState,
 } from 'react';
@@ -24,10 +24,8 @@ import { Ionicons } from '@expo/vector-icons';
 
 import Animated, {
   Easing,
-  interpolate,
   useAnimatedStyle,
   useSharedValue,
-  withRepeat,
   withTiming,
 } from 'react-native-reanimated';
 
@@ -38,16 +36,33 @@ import SecurityStatus from '../components/SecurityStatus';
 import PermissionStatus from '../components/PermissionStatus';
 import DocumentStatus from '../components/DocumentStatus';
 
+import FacilityCard from '../components/common/FacilityCard';
+import FacilitySkeleton from '../components/common/FacilitySkeleton';
+
 import { useAppStore } from '../store/useAppStore';
 import colors from '../constants/colors';
 import type { MedicalFacility } from '../types';
-import { getMedicalFacilities } from '../services/facilityService';
+
+// ==========================================
+// TYPES
+// ==========================================
 
 type FacilityFilter =
   | 'all'
   | 'hospital'
   | 'clinic'
   | 'pharmacy';
+
+interface AnimatedFilterButtonProps {
+  label: string;
+  value: FacilityFilter;
+  selected: boolean;
+  onSelect: (value: FacilityFilter) => void;
+}
+
+// ==========================================
+// FILTER DATA
+// ==========================================
 
 const FILTERS: {
   label: string;
@@ -58,6 +73,10 @@ const FILTERS: {
   { label: 'Klinik', value: 'clinic' },
   { label: 'Apotek', value: 'pharmacy' },
 ];
+
+// ==========================================
+// FACILITY TYPE NORMALIZATION
+// ==========================================
 
 const normalizeFacilityType = (
   type?: string
@@ -91,88 +110,15 @@ const normalizeFacilityType = (
 };
 
 // ==========================================
-// SKELETON LOADER DENGAN REANIMATED
-// ==========================================
-
-function FacilitySkeleton() {
-  const progress = useSharedValue(0);
-
-  useEffect(() => {
-    progress.value = withRepeat(
-      withTiming(1, {
-        duration: 900,
-        easing: Easing.inOut(Easing.ease),
-      }),
-      -1,
-      true
-    );
-
-    return () => {
-      progress.value = 0;
-    };
-  }, [progress]);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(
-      progress.value,
-      [0, 1],
-      [0.35, 1]
-    ),
-  }));
-
-  return (
-    <View
-      style={styles.skeletonCard}
-      accessible={false}
-    >
-      <Animated.View
-        style={[
-          styles.skeletonIcon,
-          animatedStyle,
-        ]}
-      />
-
-      <View style={styles.skeletonInfo}>
-        <Animated.View
-          style={[
-            styles.skeletonTitle,
-            animatedStyle,
-          ]}
-        />
-
-        <Animated.View
-          style={[
-            styles.skeletonSubtitle,
-            animatedStyle,
-          ]}
-        />
-
-        <Animated.View
-          style={[
-            styles.skeletonCoordinate,
-            animatedStyle,
-          ]}
-        />
-      </View>
-    </View>
-  );
-}
-
-// ==========================================
 // ANIMATED FILTER BUTTON
 // ==========================================
-
-interface AnimatedFilterButtonProps {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}
 
 const AnimatedFilterButton = memo(
   function AnimatedFilterButton({
     label,
+    value,
     selected,
-    onPress,
+    onSelect,
   }: AnimatedFilterButtonProps) {
     const scale = useSharedValue(1);
 
@@ -182,22 +128,26 @@ const AnimatedFilterButton = memo(
       ],
     }));
 
-    const handlePressIn = () => {
+    const handlePress = useCallback(() => {
+      onSelect(value);
+    }, [onSelect, value]);
+
+    const handlePressIn = useCallback(() => {
       scale.value = withTiming(0.96, {
         duration: 100,
       });
-    };
+    }, [scale]);
 
-    const handlePressOut = () => {
+    const handlePressOut = useCallback(() => {
       scale.value = withTiming(1, {
         duration: 140,
       });
-    };
+    }, [scale]);
 
     return (
       <Animated.View style={animatedStyle}>
         <Pressable
-          onPress={onPress}
+          onPress={handlePress}
           onPressIn={handlePressIn}
           onPressOut={handlePressOut}
           accessibilityRole="button"
@@ -229,7 +179,10 @@ export default function DashboardScreen() {
   const { width, height } = useWindowDimensions();
   const navigation = useNavigation<any>();
 
-  // Responsivitas layar
+  // ==========================================
+  // RESPONSIVE LAYOUT
+  // ==========================================
+
   const isLandscape = width > height;
   const isTablet = width >= 768;
 
@@ -239,12 +192,19 @@ export default function DashboardScreen() {
       ? 14
       : 18;
 
+  // ==========================================
+  // LOCAL STATE
+  // ==========================================
+
   const [search, setSearch] = useState('');
 
   const [activeFilter, setActiveFilter] =
     useState<FacilityFilter>('all');
 
-  // Zustand Store
+  // ==========================================
+  // ZUSTAND STORE
+  // ==========================================
+
   const networkStatus = useAppStore(
     (state) => state.networkStatus
   );
@@ -261,62 +221,17 @@ export default function DashboardScreen() {
     (state) => state.lastSyncedAt
   );
 
-  const initializeNetworkListener = useAppStore(
-    (state) => state.initializeNetworkListener
-  );
+  // ==========================================
+  // NAVIGATION HANDLER
+  // ==========================================
 
-  const loadCachedFacilities = useAppStore(
-    (state) => state.loadCachedFacilities
-  );
+  const handleOpenProfile = useCallback(() => {
+    navigation.getParent()?.navigate('Profile');
+  }, [navigation]);
 
-  const setFacilities = useAppStore(
-    (state) => state.setFacilities
-  );
-
-  const setSyncing = useAppStore(
-    (state) => state.setSyncing
-  );
-
-  const updateLastSyncedAt = useAppStore(
-    (state) => state.updateLastSyncedAt
-  );
-
-  // ========================================
-  // SUPABASE SYNCHRONIZATION
-  // ========================================
-
-  const syncFacilities = useCallback(async () => {
-    setSyncing(true);
-
-    try {
-      const remoteFacilities =
-        await getMedicalFacilities();
-
-      await setFacilities(remoteFacilities);
-
-      updateLastSyncedAt();
-
-      console.log(
-        'Jumlah fasilitas berhasil diambil dari Supabase:',
-        remoteFacilities.length
-      );
-    } catch (error) {
-      console.error(
-        'Gagal menyinkronkan fasilitas dari Supabase:',
-        error
-      );
-    } finally {
-      setSyncing(false);
-    }
-  }, [
-    setFacilities,
-    setSyncing,
-    updateLastSyncedAt,
-  ]);
-
-  // ========================================
+  // ==========================================
   // FILTER HANDLER
-  // ========================================
+  // ==========================================
 
   const handleFilterChange = useCallback(
     (filter: FacilityFilter) => {
@@ -325,60 +240,20 @@ export default function DashboardScreen() {
     []
   );
 
-  // ========================================
-  // INITIALIZATION & OFFLINE CACHE
-  // ========================================
+  // ==========================================
+  // SEARCH HANDLER
+  // ==========================================
 
-  useEffect(() => {
-    let unsubscribe: (() => void) | undefined;
-    let mounted = true;
+  const handleSearchChange = useCallback(
+    (value: string) => {
+      setSearch(value);
+    },
+    []
+  );
 
-    const initialize = async () => {
-      try {
-        // Tampilkan cache lokal terlebih dahulu
-        await loadCachedFacilities();
-
-        // Pantau perubahan koneksi internet
-        const stopListening =
-          await initializeNetworkListener();
-
-        if (mounted) {
-          unsubscribe = stopListening;
-        } else {
-          stopListening();
-        }
-      } catch (error) {
-        console.error(
-          'Gagal menginisialisasi Dashboard:',
-          error
-        );
-      }
-    };
-
-    initialize();
-
-    return () => {
-      mounted = false;
-      unsubscribe?.();
-    };
-  }, [
-    initializeNetworkListener,
-    loadCachedFacilities,
-  ]);
-
-  // ========================================
-  // SYNC WHEN ONLINE
-  // ========================================
-
-  useEffect(() => {
-    if (networkStatus === 'online') {
-      syncFacilities();
-    }
-  }, [networkStatus, syncFacilities]);
-
-  // ========================================
+  // ==========================================
   // SEARCH & FILTER
-  // ========================================
+  // ==========================================
 
   const filteredFacilities = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -386,42 +261,50 @@ export default function DashboardScreen() {
     const normalizedKeyword =
       normalizeFacilityType(keyword);
 
-    return facilities.filter(
-      (facility: MedicalFacility) => {
-        const name = (
-          facility.name ?? ''
-        ).toLowerCase();
+    return facilities.filter((facility) => {
+      const name = (
+        facility.name ?? ''
+      ).toLowerCase();
 
-        const type = normalizeFacilityType(
-          facility.type
-        );
+      const type = normalizeFacilityType(
+        facility.type
+      );
 
-        const matchesSearch =
-          keyword.length === 0 ||
-          name.includes(keyword) ||
-          type.includes(normalizedKeyword) ||
-          type.includes(keyword);
+      const matchesSearch =
+        keyword.length === 0 ||
+        name.includes(keyword) ||
+        type.includes(normalizedKeyword) ||
+        type.includes(keyword);
 
-        const matchesFilter =
-          activeFilter === 'all' ||
-          type === activeFilter;
+      const matchesFilter =
+        activeFilter === 'all' ||
+        type === activeFilter;
 
-        return matchesSearch && matchesFilter;
-      }
-    );
+      return matchesSearch && matchesFilter;
+    });
   }, [facilities, search, activeFilter]);
 
-  // ========================================
+  // ==========================================
   // LAST SYNC INFORMATION
-  // ========================================
+  // ==========================================
 
-  const formattedLastSync = lastSyncedAt
-    ? new Date(lastSyncedAt).toLocaleString('id-ID')
-    : 'Belum ada pembaruan';
+  const formattedLastSync = useMemo(() => {
+    if (!lastSyncedAt) {
+      return 'Belum ada pembaruan';
+    }
 
-  // ========================================
+    const date = new Date(lastSyncedAt);
+
+    if (Number.isNaN(date.getTime())) {
+      return 'Belum ada pembaruan';
+    }
+
+    return date.toLocaleString('id-ID');
+  }, [lastSyncedAt]);
+
+  // ==========================================
   // RESPONSIVE CONTENT STYLE
-  // ========================================
+  // ==========================================
 
   const contentContainerStyle = useMemo(
     () => [
@@ -441,9 +324,9 @@ export default function DashboardScreen() {
     ]
   );
 
-  // ========================================
+  // ==========================================
   // RENDER
-  // ========================================
+  // ==========================================
 
   return (
     <SafeAreaView
@@ -472,7 +355,6 @@ export default function DashboardScreen() {
           }
           contentInsetAdjustmentBehavior="automatic"
         >
-
           {/* HEADER */}
 
           <View
@@ -504,7 +386,7 @@ export default function DashboardScreen() {
 
             <View style={styles.headerActions}>
               <Pressable
-                onPress={() => navigation.getParent()?.navigate('Profile')}
+                onPress={handleOpenProfile}
                 accessibilityRole="button"
                 accessibilityLabel="Buka profil akun"
                 style={({ pressed }) => [
@@ -586,7 +468,7 @@ export default function DashboardScreen() {
 
             <SearchBar
               value={search}
-              onChangeText={setSearch}
+              onChangeText={handleSearchChange}
             />
           </View>
 
@@ -602,12 +484,11 @@ export default function DashboardScreen() {
                 <AnimatedFilterButton
                   key={filter.value}
                   label={filter.label}
+                  value={filter.value}
                   selected={
                     activeFilter === filter.value
                   }
-                  onPress={() =>
-                    handleFilterChange(filter.value)
-                  }
+                  onSelect={handleFilterChange}
                 />
               ))}
             </View>
@@ -646,36 +527,10 @@ export default function DashboardScreen() {
 
                 {filteredFacilities.length > 0 ? (
                   filteredFacilities.map((facility) => (
-                    <View
+                    <FacilityCard
                       key={facility.id}
-                      style={styles.facilityCard}
-                    >
-                      <View style={styles.facilityIcon}>
-                        <Text style={styles.facilityIconText}>
-                          +
-                        </Text>
-                      </View>
-
-                      <View style={styles.facilityInfo}>
-                        <Text
-                          style={styles.facilityName}
-                          numberOfLines={2}
-                        >
-                          {facility.name}
-                        </Text>
-
-                        <Text style={styles.facilityType}>
-                          {facility.type ?? 'Fasilitas kesehatan'}
-                        </Text>
-
-                        <Text style={styles.coordinates}>
-                          {facility.coordinate?.latitude != null &&
-                          facility.coordinate?.longitude != null
-                            ? `${facility.coordinate.latitude}, ${facility.coordinate.longitude}`
-                            : facility.address ?? 'Koordinat belum tersedia'}
-                        </Text>
-                      </View>
-                    </View>
+                      facility={facility}
+                    />
                   ))
                 ) : (
                   <View style={styles.emptyContainer}>
@@ -896,55 +751,6 @@ const styles = StyleSheet.create({
     marginVertical: 12,
   },
 
-  facilityCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.white,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    gap: 12,
-  },
-
-  facilityIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: colors.paleGreen,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-
-  facilityIconText: {
-    fontSize: 25,
-    fontWeight: 'bold',
-    color: colors.primary,
-  },
-
-  facilityInfo: {
-    flex: 1,
-    minWidth: 0,
-    gap: 3,
-  },
-
-  facilityName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.dark,
-  },
-
-  facilityType: {
-    fontSize: 12,
-    color: colors.primary,
-    textTransform: 'capitalize',
-  },
-
-  coordinates: {
-    fontSize: 10,
-    color: colors.muted,
-  },
-
   // EMPTY STATE
 
   emptyContainer: {
@@ -966,53 +772,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.muted,
     textAlign: 'center',
-  },
-
-  // SKELETON LOADER
-
-  skeletonCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.white,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    gap: 12,
-    marginBottom: 10,
-  },
-
-  skeletonIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: colors.paleGreen,
-  },
-
-  skeletonInfo: {
-    flex: 1,
-    gap: 8,
-  },
-
-  skeletonTitle: {
-    width: '65%',
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: colors.border,
-  },
-
-  skeletonSubtitle: {
-    width: '45%',
-    height: 9,
-    borderRadius: 5,
-    backgroundColor: colors.border,
-  },
-
-  skeletonCoordinate: {
-    width: '30%',
-    height: 8,
-    borderRadius: 5,
-    backgroundColor: colors.border,
   },
 
   // UPDATE INFORMATION

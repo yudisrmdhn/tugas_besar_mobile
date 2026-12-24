@@ -1,6 +1,6 @@
+
 import React, {
   useCallback,
-  useEffect,
   useState,
 } from 'react';
 
@@ -31,7 +31,6 @@ import { useAppStore } from '../store/useAppStore';
 
 import { getCurrentLocation } from '../services/locationService';
 import { createEmergencyRequest } from '../services/emergencyService';
-import { getMedicalFacilities } from '../services/facilityService';
 
 import colors from '../constants/colors';
 
@@ -50,32 +49,12 @@ export default function HomeScreen({
     (state) => state.networkStatus
   );
 
-  const initializeNetworkListener = useAppStore(
-    (state) => state.initializeNetworkListener
-  );
-
   const setLocation = useAppStore(
     (state) => state.setLocation
   );
 
   const setEmergency = useAppStore(
     (state) => state.setEmergency
-  );
-
-  const loadCachedFacilities = useAppStore(
-    (state) => state.loadCachedFacilities
-  );
-
-  const setFacilities = useAppStore(
-    (state) => state.setFacilities
-  );
-
-  const setSyncing = useAppStore(
-    (state) => state.setSyncing
-  );
-
-  const updateLastSyncedAt = useAppStore(
-    (state) => state.updateLastSyncedAt
   );
 
   // ==========================================
@@ -119,101 +98,13 @@ export default function HomeScreen({
   }, [dashboardScale]);
 
   // ==========================================
-  // NETWORK LISTENER
-  // ==========================================
-
-  useEffect(() => {
-    let unsubscribe: (() => void) | undefined;
-    let mounted = true;
-
-    initializeNetworkListener()
-      .then((stopListening) => {
-        if (mounted) {
-          unsubscribe = stopListening;
-        } else {
-          stopListening();
-        }
-      })
-      .catch((error) => {
-        console.error(
-          'Gagal menginisialisasi pemantauan jaringan:',
-          error
-        );
-      });
-
-    return () => {
-      mounted = false;
-      unsubscribe?.();
-    };
-  }, [initializeNetworkListener]);
-
-  // ==========================================
-  // LOAD AND SYNC MEDICAL FACILITIES
-  // ==========================================
-
-  useEffect(() => {
-    let mounted = true;
-
-    const loadFacilities = async () => {
-      // 1. Muat cache lokal terlebih dahulu.
-      await loadCachedFacilities();
-
-      // 2. Jika offline, gunakan data cache.
-      if (!mounted || networkStatus !== 'online') {
-        return;
-      }
-
-      try {
-        setSyncing(true);
-
-        // 3. Ambil data terbaru dari Supabase.
-        const remoteFacilities = await getMedicalFacilities();
-
-        if (!mounted) return;
-
-        // 4. Simpan ke Zustand dan cache lokal.
-        await setFacilities(remoteFacilities);
-
-        // 5. Perbarui waktu sinkronisasi.
-        updateLastSyncedAt();
-
-        console.log(
-          'Jumlah fasilitas berhasil dimuat dari Supabase:',
-          remoteFacilities.length
-        );
-      } catch (error) {
-        console.error(
-          'Gagal menyinkronkan fasilitas kesehatan:',
-          error
-        );
-      } finally {
-        if (mounted) {
-          setSyncing(false);
-        }
-      }
-    };
-
-    loadFacilities();
-
-    return () => {
-      mounted = false;
-    };
-  }, [
-    networkStatus,
-    loadCachedFacilities,
-    setFacilities,
-    setSyncing,
-    updateLastSyncedAt,
-  ]);
-
-  // ==========================================
   // EMERGENCY REQUEST
   // ==========================================
 
   const submitEmergencyRequest = useCallback(async () => {
     if (isSubmitting) return;
 
-    if (networkStatus === 'offline') {
+    if (networkStatus !== 'online') {
       Alert.alert(
         'Tidak Ada Koneksi',
         'Periksa koneksi internet sebelum mengirim permintaan darurat.'

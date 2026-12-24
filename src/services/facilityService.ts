@@ -52,14 +52,21 @@ const isValidCoordinate = (
 const mapMedicalFacility = (
   item: FacilityRow
 ): MedicalFacility | null => {
+  if (
+    !item.id?.trim() ||
+    !item.name?.trim() ||
+    item.latitude === null ||
+    item.longitude === null ||
+    String(item.latitude).trim() === '' ||
+    String(item.longitude).trim() === ''
+  ) {
+    return null;
+  }
+
   const latitude = Number(item.latitude);
   const longitude = Number(item.longitude);
 
   if (!isValidCoordinate(latitude, longitude)) {
-    return null;
-  }
-
-  if (!item.id || !item.name?.trim()) {
     return null;
   }
 
@@ -91,11 +98,6 @@ export const getMedicalFacilities =
         });
 
       if (error) {
-        console.error(
-          'Gagal mengambil fasilitas:',
-          error.message
-        );
-
         throw error;
       }
 
@@ -110,7 +112,7 @@ export const getMedicalFacilities =
         );
     } catch (error) {
       console.error(
-        'Terjadi kesalahan saat mengambil fasilitas:',
+        'Gagal mengambil fasilitas medis:',
         error instanceof Error ? error.message : error
       );
 

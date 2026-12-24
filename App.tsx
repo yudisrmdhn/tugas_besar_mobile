@@ -40,6 +40,11 @@ import AdminScreen from './src/app/admin';
 
 import colors from './src/constants/colors';
 import { supabase } from './src/services/supabase';
+import { useAppStore } from './src/store/useAppStore';
+
+// ==========================================
+// NAVIGATION
+// ==========================================
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -151,7 +156,7 @@ function TabNavigation() {
 }
 
 // ==========================================
-// MAIN NAVIGATION: TAB + PROFILE
+// MAIN NAVIGATION
 // ==========================================
 
 function MainNavigation() {
@@ -192,6 +197,78 @@ function MainNavigation() {
 
 export default function App() {
   const [screen, setScreen] = useState<AuthScreen>('splash');
+
+  // ==========================================
+  // ZUSTAND SELECTORS
+  // ==========================================
+
+  const initializeNetworkListener = useAppStore(
+    (state) => state.initializeNetworkListener
+  );
+
+  const loadCachedFacilities = useAppStore(
+    (state) => state.loadCachedFacilities
+  );
+
+  const syncFacilities = useAppStore(
+    (state) => state.syncFacilities
+  );
+
+  const networkStatus = useAppStore(
+    (state) => state.networkStatus
+  );
+
+  // ==========================================
+  // LOAD CACHE DAN NETWORK LISTENER
+  // ==========================================
+
+  useEffect(() => {
+    let mounted = true;
+
+    // Muat cache lokal terlebih dahulu
+    const initializeApp = async () => {
+      await loadCachedFacilities();
+
+      if (!mounted) return;
+
+      // Aktifkan network listener
+      const unsubscribe = initializeNetworkListener();
+
+      cleanupNetworkListener = unsubscribe;
+    };
+
+    let cleanupNetworkListener: (() => void) | undefined;
+
+    initializeApp().catch((error) => {
+      console.error(
+        'Gagal menginisialisasi aplikasi:',
+        error
+      );
+    });
+
+    return () => {
+      mounted = false;
+      cleanupNetworkListener?.();
+    };
+  }, [
+    loadCachedFacilities,
+    initializeNetworkListener,
+  ]);
+
+  // ==========================================
+  // AUTO SYNC WHEN ONLINE
+  // ==========================================
+
+  useEffect(() => {
+    if (networkStatus !== 'online') {
+      return;
+    }
+
+    syncFacilities();
+  }, [
+    networkStatus,
+    syncFacilities,
+  ]);
 
   // ==========================================
   // PERIKSA SESI DAN ROLE
@@ -325,6 +402,10 @@ export default function App() {
     </SafeAreaProvider>
   );
 }
+
+// ==========================================
+// STYLES
+// ==========================================
 
 const styles = StyleSheet.create({
   loadingContainer: {

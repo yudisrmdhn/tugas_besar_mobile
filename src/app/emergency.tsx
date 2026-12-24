@@ -2,6 +2,7 @@
 import React, {
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 
@@ -60,13 +61,21 @@ export default function EmergencyScreen({
   );
 
   // ==========================================
-  // EMERGENCY REQUEST STATE
+  // STATE
   // ==========================================
 
   const [requests, setRequests] = useState<EmergencyRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // ==========================================
+  // REFS
+  // ==========================================
+
+  const mountedRef = useRef(false);
+  const requestVersionRef = useRef(0);
+  const submittingRef = useRef(false);
 
   // ==========================================
   // RESPONSIVE LAYOUT
@@ -102,17 +111,42 @@ export default function EmergencyScreen({
   }, [scale]);
 
   // ==========================================
-  // LOAD ALL EMERGENCY REQUESTS
+  // COMPONENT MOUNT
+  // ==========================================
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      requestVersionRef.current += 1;
+    };
+  }, []);
+
+  // ==========================================
+  // LOAD EMERGENCY REQUESTS
   // ==========================================
 
   const loadRequests = useCallback(async () => {
+    const currentVersion = ++requestVersionRef.current;
+
     try {
       const {
         data: { session },
         error,
       } = await supabase.auth.getSession();
 
-      if (error) throw error;
+      if (error) {
+        throw error;
+      }
+
+      if (!mountedRef.current) {
+        return;
+      }
+
+      if (currentVersion !== requestVersionRef.current) {
+        return;
+      }
 
       if (!session) {
         setRequests([]);
@@ -120,6 +154,13 @@ export default function EmergencyScreen({
       }
 
       const data = await getMyEmergencyRequests();
+
+      if (
+        !mountedRef.current ||
+        currentVersion !== requestVersionRef.current
+      ) {
+        return;
+      }
 
       setRequests(data);
     } catch (error) {
@@ -131,21 +172,29 @@ export default function EmergencyScreen({
   }, []);
 
   // ==========================================
-  // INITIAL LOAD AND AUTH LISTENER
+  // INITIAL LOAD
   // ==========================================
 
   useEffect(() => {
-    let isMounted = true;
+    let active = true;
 
     const initialize = async () => {
-      setLoading(true);
+      if (networkStatus !== 'online') {
+        if (active && mountedRef.current) {
+          setLoading(false);
+        }
+
+        return;
+      }
+
+      if (active && mountedRef.current) {
+        setLoading(true);
+      }
 
       try {
-        if (networkStatus === 'online') {
-          await loadRequests();
-        }
+        await loadRequests();
       } finally {
-        if (isMounted) {
+        if (active && mountedRef.current) {
           setLoading(false);
         }
       }
@@ -153,65 +202,108 @@ export default function EmergencyScreen({
 
     initialize();
 
+    return () => {
+      active = false;
+    };
+  }, [networkStatus, loadRequests]);
+
+  // ==========================================
+  // AUTHENTICATION LISTENER
+  // ==========================================
+
+  useEffect(() => {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_IN') {
+      if (!mountedRef.current) {
+        return;
+      }
+
+      if (event === 'SIGNED_OUT') {
+        requestVersionRef.current += 1;
+        setRequests([]);
+        setLoading(false);
+        return;
+      }
+
+      if (
+        event === 'SIGNED_IN' &&
+        networkStatus === 'online'
+      ) {
         Promise.resolve().then(() => {
-          if (isMounted) {
+          if (mountedRef.current) {
             loadRequests();
           }
         });
       }
-
-      if (event === 'SIGNED_OUT') {
-        if (isMounted) {
-          setRequests([]);
-        }
-      }
     });
 
     return () => {
-      isMounted = false;
       subscription.unsubscribe();
     };
-  }, [networkStatus, loadRequests]);
+  }, [loadRequests, networkStatus]);
 
   // ==========================================
   // REALTIME STATUS UPDATE
   // ==========================================
 
   useEffect(() => {
-    let isMounted = true;
-    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let active = true;
+
+    let channel:
+      | ReturnType<typeof supabase.channel>
+      | null = null;
 
     const subscribe = async () => {
-      if (networkStatus !== 'online') return;
+      if (networkStatus !== 'online') {
+        return;
+      }
 
-      const {
-        data: { user },
-        error,
-      } = await supabase.auth.getUser();
+      try {
+        const {
+          data: { user },
+          error,
+        } = await supabase.auth.getUser();
 
-      if (error || !user || !isMounted) return;
-
-      channel = subscribeToMyEmergencyRequests(
-        user.id,
-        () => {
-          if (isMounted) {
-            loadRequests();
-          }
+        if (error || !user || !active || !mountedRef.current) {
+          return;
         }
-      );
+
+        const newChannel = subscribeToMyEmergencyRequests(
+          user.id,
+          () => {
+            if (active && mountedRef.current) {
+              loadRequests();
+            }
+          }
+        );
+
+        if (!active) {
+          await supabase.removeChannel(newChannel);
+          return;
+        }
+
+        channel = newChannel;
+      } catch (error) {
+        console.error(
+          'Gagal mengaktifkan realtime permintaan darurat:',
+          error
+        );
+      }
     };
 
     subscribe();
 
     return () => {
-      isMounted = false;
+      active = false;
 
       if (channel) {
-        supabase.removeChannel(channel);
+        supabase.removeChannel(channel).catch((error) => {
+          console.error(
+            'Gagal menghentikan realtime channel:',
+            error
+          );
+        });
       }
     };
   }, [networkStatus, loadRequests]);
@@ -226,28 +318,40 @@ export default function EmergencyScreen({
         'Tidak Ada Koneksi',
         'Hubungkan perangkat ke internet untuk memperbarui riwayat.'
       );
+
+      return;
+    }
+
+    if (refreshing) {
       return;
     }
 
     setRefreshing(true);
 
-    await loadRequests();
-
-    setRefreshing(false);
-  }, [networkStatus, loadRequests]);
+    try {
+      await loadRequests();
+    } finally {
+      if (mountedRef.current) {
+        setRefreshing(false);
+      }
+    }
+  }, [networkStatus, refreshing, loadRequests]);
 
   // ==========================================
   // EMERGENCY CONFIRMATION
   // ==========================================
 
   const handleEmergency = useCallback(() => {
-    if (submitting) return;
+    if (submittingRef.current) {
+      return;
+    }
 
     if (networkStatus !== 'online') {
       Alert.alert(
         'Tidak Ada Koneksi',
         'Permintaan bantuan membutuhkan koneksi internet.'
       );
+
       return;
     }
 
@@ -263,8 +367,25 @@ export default function EmergencyScreen({
           text: 'Ya, Minta Bantuan',
           style: 'destructive',
           onPress: async () => {
-            try {
+            if (submittingRef.current) {
+              return;
+            }
+
+            submittingRef.current = true;
+
+            if (mountedRef.current) {
               setSubmitting(true);
+            }
+
+            try {
+              const currentNetworkStatus =
+                useAppStore.getState().networkStatus;
+
+              if (currentNetworkStatus !== 'online') {
+                throw new Error(
+                  'Koneksi internet terputus. Permintaan bantuan belum dapat dikirim.'
+                );
+              }
 
               const permission =
                 await Location.requestForegroundPermissionsAsync();
@@ -280,6 +401,15 @@ export default function EmergencyScreen({
                   accuracy: Location.Accuracy.High,
                 });
 
+              const latestNetworkStatus =
+                useAppStore.getState().networkStatus;
+
+              if (latestNetworkStatus !== 'online') {
+                throw new Error(
+                  'Koneksi internet terputus sebelum permintaan dikirim.'
+                );
+              }
+
               const newRequest =
                 await createEmergencyRequest(
                   {
@@ -289,41 +419,59 @@ export default function EmergencyScreen({
                   'Permintaan bantuan medis darurat'
                 );
 
-              setRequests((previous) => [
-                newRequest,
-                ...previous,
-              ]);
+              if (mountedRef.current) {
+                setRequests((previous) => {
+                  const alreadyExists = previous.some(
+                    (request) => request.id === newRequest.id
+                  );
 
-              Alert.alert(
-                'Permintaan Berhasil',
-                'Permintaan bantuan berhasil dikirim dan sedang menunggu respons Admin.'
-              );
+                  if (alreadyExists) {
+                    return previous;
+                  }
+
+                  return [
+                    newRequest,
+                    ...previous,
+                  ];
+                });
+
+                Alert.alert(
+                  'Permintaan Berhasil',
+                  'Permintaan bantuan berhasil dikirim dan sedang menunggu respons Admin.'
+                );
+              }
             } catch (error) {
               console.error(
                 'Gagal membuat permintaan darurat:',
                 error
               );
 
-              Alert.alert(
-                'Gagal Mengirim',
-                error instanceof Error
-                  ? error.message
-                  : 'Terjadi kesalahan saat mengirim permintaan.'
-              );
+              if (mountedRef.current) {
+                Alert.alert(
+                  'Gagal Mengirim',
+                  error instanceof Error
+                    ? error.message
+                    : 'Terjadi kesalahan saat mengirim permintaan.'
+                );
+              }
             } finally {
-              setSubmitting(false);
+              submittingRef.current = false;
+
+              if (mountedRef.current) {
+                setSubmitting(false);
+              }
             }
           },
         },
       ]
     );
-  }, [networkStatus, submitting]);
+  }, [networkStatus]);
 
   // ==========================================
   // STATUS LABEL
   // ==========================================
 
-  const getStatusLabel = (status: string) => {
+  const getStatusLabel = useCallback((status: string) => {
     switch (status) {
       case 'pending':
         return 'Menunggu bantuan';
@@ -355,13 +503,13 @@ export default function EmergencyScreen({
       default:
         return status;
     }
-  };
+  }, []);
 
   // ==========================================
   // STATUS COLOR
   // ==========================================
 
-  const getStatusColor = (status: string) => {
+  const getStatusColor = useCallback((status: string) => {
     switch (status) {
       case 'pending':
       case 'searching':
@@ -382,74 +530,98 @@ export default function EmergencyScreen({
       default:
         return colors.muted;
     }
-  };
+  }, []);
 
   // ==========================================
   // RENDER REQUEST ITEM
   // ==========================================
 
-  const renderRequest = (request: EmergencyRequest) => {
-    const statusColor = getStatusColor(request.status);
+  const renderRequest = useCallback(
+    (request: EmergencyRequest) => {
+      const statusColor = getStatusColor(request.status);
 
-    return (
-      <View key={request.id} style={styles.requestItem}>
-        <View style={styles.requestHeader}>
-          <Text style={styles.requestTitle}>
-            Permintaan Bantuan
-          </Text>
+      return (
+        <View
+          key={request.id}
+          style={styles.requestItem}
+        >
+          <View style={styles.requestHeader}>
+            <Text style={styles.requestTitle}>
+              Permintaan Bantuan
+            </Text>
 
-          <View
-            style={[
-              styles.statusBadge,
-              {
-                backgroundColor: `${statusColor}20`,
-              },
-            ]}
-          >
             <View
               style={[
-                styles.statusDot,
-                { backgroundColor: statusColor },
-              ]}
-            />
-
-            <Text
-              style={[
-                styles.statusText,
-                { color: statusColor },
+                styles.statusBadge,
+                {
+                  backgroundColor: `${statusColor}20`,
+                },
               ]}
             >
-              {getStatusLabel(request.status)}
-            </Text>
+              <View
+                style={[
+                  styles.statusDot,
+                  {
+                    backgroundColor: statusColor,
+                  },
+                ]}
+              />
+
+              <Text
+                style={[
+                  styles.statusText,
+                  {
+                    color: statusColor,
+                  },
+                ]}
+              >
+                {getStatusLabel(request.status)}
+              </Text>
+            </View>
           </View>
+
+          <View style={styles.divider} />
+
+          <Text style={styles.label}>
+            ID Permintaan
+          </Text>
+
+          <Text style={styles.value}>
+            {request.id}
+          </Text>
+
+          <Text style={styles.label}>
+            Waktu Permintaan
+          </Text>
+
+          <Text style={styles.value}>
+            {new Date(request.createdAt).toLocaleString('id-ID')}
+          </Text>
+
+          <Text style={styles.label}>
+            Lokasi Pengguna
+          </Text>
+
+          <Text style={styles.value}>
+            Latitude: {request.location.latitude}
+          </Text>
+
+          <Text style={styles.value}>
+            Longitude: {request.location.longitude}
+          </Text>
+
+          <Text style={styles.label}>
+            Deskripsi
+          </Text>
+
+          <Text style={styles.value}>
+            {request.description || 'Tidak ada deskripsi'}
+          </Text>
         </View>
-
-        <View style={styles.divider} />
-
-        <Text style={styles.label}>ID Permintaan</Text>
-        <Text style={styles.value}>{request.id}</Text>
-
-        <Text style={styles.label}>Waktu Permintaan</Text>
-        <Text style={styles.value}>
-          {new Date(request.createdAt).toLocaleString('id-ID')}
-        </Text>
-
-        <Text style={styles.label}>Lokasi Pengguna</Text>
-        <Text style={styles.value}>
-          Latitude: {request.location.latitude}
-        </Text>
-
-        <Text style={styles.value}>
-          Longitude: {request.location.longitude}
-        </Text>
-
-        <Text style={styles.label}>Deskripsi</Text>
-        <Text style={styles.value}>
-          {request.description || 'Tidak ada deskripsi'}
-        </Text>
-      </View>
-    );
-  };
+      );
+    },
+    [getStatusColor, getStatusLabel]
+  );
 
   // ==========================================
   // RENDER
@@ -509,7 +681,9 @@ export default function EmergencyScreen({
               <Text
                 style={[
                   styles.title,
-                  { fontSize: isTablet ? 32 : 28 },
+                  {
+                    fontSize: isTablet ? 32 : 28,
+                  },
                 ]}
               >
                 Bantuan Darurat
@@ -525,12 +699,16 @@ export default function EmergencyScreen({
 
           {/* OFFLINE WARNING */}
 
-          <OfflineBanner visible={networkStatus === 'offline'} />
+          <OfflineBanner
+            visible={networkStatus === 'offline'}
+          />
 
           {/* WARNING CARD */}
 
           <View style={styles.warningCard}>
-            <Text style={styles.warningIcon}>!</Text>
+            <Text style={styles.warningIcon}>
+              !
+            </Text>
 
             <Text style={styles.warningTitle}>
               Apakah kamu dalam keadaan darurat?
@@ -553,6 +731,7 @@ export default function EmergencyScreen({
               <Pressable
                 onPress={handleRefresh}
                 disabled={refreshing}
+                accessibilityRole="button"
               >
                 <Text style={styles.refreshText}>
                   Refresh
@@ -574,8 +753,9 @@ export default function EmergencyScreen({
                 </Text>
 
                 <Text style={styles.emptyDescription}>
-                  Saat ini belum terdapat permintaan bantuan
-                  medis yang tercatat.
+                  {networkStatus === 'online'
+                    ? 'Saat ini belum terdapat permintaan bantuan medis yang tercatat.'
+                    : 'Riwayat belum dapat diperbarui karena perangkat sedang offline.'}
                 </Text>
               </View>
             )}
@@ -629,7 +809,9 @@ export default function EmergencyScreen({
                   />
                 ) : (
                   <>
-                    <Text style={styles.emergencyIcon}>!</Text>
+                    <Text style={styles.emergencyIcon}>
+                      !
+                    </Text>
 
                     <Text style={styles.emergencyTitle}>
                       MINTA BANTUAN

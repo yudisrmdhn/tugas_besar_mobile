@@ -33,29 +33,38 @@ const EMERGENCY_COLUMNS =
 
 const mapEmergencyRequest = (
   row: EmergencyRow
-): EmergencyRequest => ({
-  id: row.id,
-  userId: row.user_id,
-  location: {
-    latitude: Number(row.latitude),
-    longitude: Number(row.longitude),
-  },
-  status: row.status,
-  createdAt: row.created_at,
-  description: row.description ?? undefined,
-  assignedAmbulanceId:
-    row.assigned_ambulance_id ?? undefined,
-  nearestHospitalId:
-    row.nearest_hospital_id ?? undefined,
-});
+): EmergencyRequest => {
+  const latitude = Number(row.latitude);
+  const longitude = Number(row.longitude);
+
+  return {
+    id: row.id,
+    userId: row.user_id,
+    location: {
+      latitude,
+      longitude,
+    },
+    status: row.status,
+    createdAt: row.created_at,
+    description: row.description ?? undefined,
+    assignedAmbulanceId:
+      row.assigned_ambulance_id ?? undefined,
+    nearestHospitalId:
+      row.nearest_hospital_id ?? undefined,
+  };
+};
 
 // ==========================================
 // VALIDATE LOCATION
 // ==========================================
 
-const validateLocation = (location: Location): void => {
+const validateLocation = (
+  location: Location
+): void => {
   if (!location) {
-    throw new Error('Lokasi pengguna tidak ditemukan.');
+    throw new Error(
+      'Lokasi pengguna tidak ditemukan.'
+    );
   }
 
   const { latitude, longitude } = location;
@@ -68,7 +77,9 @@ const validateLocation = (location: Location): void => {
     longitude < -180 ||
     longitude > 180
   ) {
-    throw new Error('Koordinat lokasi tidak valid.');
+    throw new Error(
+      'Koordinat lokasi tidak valid.'
+    );
   }
 };
 
@@ -79,7 +90,10 @@ const validateLocation = (location: Location): void => {
 const normalizeDescription = (
   description?: string
 ): string | null => {
-  if (description === undefined || description === null) {
+  if (
+    description === undefined ||
+    description === null
+  ) {
     return null;
   }
 
@@ -93,7 +107,10 @@ const normalizeDescription = (
 // ==========================================
 
 const getAuthenticatedUser = async () => {
-  const { data, error } = await supabase.auth.getUser();
+  const {
+    data,
+    error,
+  } = await supabase.auth.getUser();
 
   if (error) {
     console.error(
@@ -128,7 +145,10 @@ export async function createEmergencyRequest(
   const normalizedDescription =
     normalizeDescription(description);
 
-  const { data, error } = await supabase
+  const {
+    data,
+    error,
+  } = await supabase
     .from('emergency_requests')
     .insert({
       user_id: user.id,
@@ -155,7 +175,9 @@ export async function createEmergencyRequest(
     );
   }
 
-  return mapEmergencyRequest(data as EmergencyRow);
+  return mapEmergencyRequest(
+    data as EmergencyRow
+  );
 }
 
 // ==========================================
@@ -166,7 +188,10 @@ export async function getMyEmergencyRequests():
   Promise<EmergencyRequest[]> {
   const user = await getAuthenticatedUser();
 
-  const { data, error } = await supabase
+  const {
+    data,
+    error,
+  } = await supabase
     .from('emergency_requests')
     .select(EMERGENCY_COLUMNS)
     .eq('user_id', user.id)
@@ -196,7 +221,10 @@ export async function getLatestEmergencyRequest():
   Promise<EmergencyRequest | null> {
   const user = await getAuthenticatedUser();
 
-  const { data, error } = await supabase
+  const {
+    data,
+    error,
+  } = await supabase
     .from('emergency_requests')
     .select(EMERGENCY_COLUMNS)
     .eq('user_id', user.id)
@@ -234,7 +262,7 @@ export function subscribeToMyEmergencyRequests(
     );
   }
 
-  return supabase
+  const channel = supabase
     .channel(`emergency-requests-${userId}`)
     .on(
       'postgres_changes',
@@ -247,19 +275,35 @@ export function subscribeToMyEmergencyRequests(
       () => {
         onChange();
       }
-    )
-    .subscribe((status, error) => {
-      if (status === 'CHANNEL_ERROR') {
+    );
+
+  return channel.subscribe((status, error) => {
+    switch (status) {
+      case 'SUBSCRIBED':
+        console.log(
+          'Realtime emergency berhasil terhubung.'
+        );
+        break;
+
+      case 'CHANNEL_ERROR':
         console.error(
           'Realtime emergency mengalami error:',
-          error?.message
+          error?.message ??
+            'Kesalahan channel tidak diketahui.'
         );
-      }
+        break;
 
-      if (status === 'TIMED_OUT') {
-        console.error(
+      case 'TIMED_OUT':
+        console.warn(
           'Koneksi Realtime emergency mengalami timeout.'
         );
-      }
-    });
+        break;
+
+      case 'CLOSED':
+        console.warn(
+          'Channel Realtime emergency telah ditutup.'
+        );
+        break;
+    }
+  });
 }

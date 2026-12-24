@@ -30,11 +30,21 @@ import {
   subscribeNetworkStatus,
 } from '../services/networkService';
 
+import {
+  getMedicalFacilities,
+} from '../services/facilityService';
+
 // ==========================================
 // CONSTANTS
 // ==========================================
 
 const FACILITY_CACHE_KEY = 'medical_facilities';
+
+// Mencegah sinkronisasi berjalan bersamaan
+let facilitySyncInProgress = false;
+
+// Menandai adanya permintaan sinkronisasi berikutnya
+let facilitySyncPending = false;
 
 // ==========================================
 // APP STATE INTERFACE
@@ -71,18 +81,19 @@ interface AppState {
 
   // Offline-First Actions
   setNetworkStatus: (status: NetworkStatus) => void;
-  initializeNetworkListener: () => Promise<() => void>;
+  initializeNetworkListener: () => () => void;
   setFacilities: (facilities: MedicalFacility[]) => Promise<void>;
   loadCachedFacilities: () => Promise<void>;
+  syncFacilities: () => Promise<void>;
   setSyncing: (syncing: boolean) => void;
   updateLastSyncedAt: () => void;
 }
 
 // ==========================================
-// ZUSTAND STORE - SINGLE SOURCE OF TRUTH
+// ZUSTAND STORE
 // ==========================================
 
-export const useAppStore = create<AppState>((set) => ({
+export const useAppStore = create<AppState>((set, get) => ({
   // ----------------------------------------
   // INITIAL STATE
   // ----------------------------------------
@@ -104,7 +115,6 @@ export const useAppStore = create<AppState>((set) => ({
   // USER ACTIONS
   // ----------------------------------------
 
-  // Menyimpan profil pengguna ke SecureStore
   setUser: async (user) => {
     try {
       if (user) {
@@ -126,18 +136,12 @@ export const useAppStore = create<AppState>((set) => ({
     }
   },
 
-  // Menyimpan token dan NIK
   setAuthData: async (token, nik) => {
     try {
-      await saveSecureData(
-        SECURE_KEYS.AUTH_TOKEN,
-        token
-      );
-
-      await saveSecureData(
-        SECURE_KEYS.USER_NIK,
-        nik
-      );
+      await Promise.all([
+        saveSecureData(SECURE_KEYS.AUTH_TOKEN, token),
+        saveSecureData(SECURE_KEYS.USER_NIK, nik),
+      ]);
 
       set({
         authToken: token,
@@ -152,7 +156,6 @@ export const useAppStore = create<AppState>((set) => ({
     }
   },
 
-  // Memuat data pengguna dari SecureStore
   loadUserFromStorage: async () => {
     set({ isLoading: true });
 
@@ -187,7 +190,6 @@ export const useAppStore = create<AppState>((set) => ({
     }
   },
 
-  // Menghapus data pengguna dari SecureStore
   clearStoredUser: async () => {
     try {
       await Promise.all([
@@ -214,21 +216,14 @@ export const useAppStore = create<AppState>((set) => ({
   // APPLICATION ACTIONS
   // ----------------------------------------
 
-  // Memperbarui lokasi pengguna
   setLocation: (location) => {
-    set({
-      currentLocation: location,
-    });
+    set({ currentLocation: location });
   },
 
-  // Mengatur permintaan darurat
   setEmergency: (emergency) => {
-    set({
-      emergency,
-    });
+    set({ emergency });
   },
 
-  // Memperbarui status darurat secara immutable
   updateEmergencyStatus: (status) => {
     set((state) => ({
       emergency: state.emergency
@@ -240,72 +235,69 @@ export const useAppStore = create<AppState>((set) => ({
     }));
   },
 
-  // Mengatur status loading
   setLoading: (loading) => {
-    set({
-      isLoading: loading,
-    });
+    set({ isLoading: loading });
   },
 
   // ----------------------------------------
-  // OFFLINE-FIRST ACTIONS
+  // NETWORK LISTENER
   // ----------------------------------------
 
-  // Memperbarui status koneksi
   setNetworkStatus: (status) => {
-    set({
-      networkStatus: status,
-    });
+    set({ networkStatus: status });
   },
 
-  // Menginisialisasi pemantauan jaringan
-  initializeNetworkListener: async () => {
-    try {
-      const status = await getNetworkStatus();
+  initializeNetworkListener: () => {
+    let active = true;
+    let hasReceivedNetworkUpdate = false;
 
-      set({
-        networkStatus: status,
-      });
-    } catch (error) {
-      console.error(
-        'Gagal memeriksa status jaringan:',
-        error
-      );
+    const unsubscribe = subscribeNetworkStatus((status) => {
+      if (!active) return;
 
-      set({
-        networkStatus: 'offline',
-      });
-    }
+      hasReceivedNetworkUpdate = true;
 
-    // Mengembalikan fungsi unsubscribe
-    return subscribeNetworkStatus((status) => {
-      set({
-        networkStatus: status,
-      });
+      set({ networkStatus: status });
     });
+
+    getNetworkStatus()
+      .then((status) => {
+        if (!active || hasReceivedNetworkUpdate) {
+          return;
+        }
+
+        set({ networkStatus: status });
+      })
+      .catch((error) => {
+        console.error(
+          'Gagal memeriksa status jaringan:',
+          error
+        );
+      });
+
+    return () => {
+      if (!active) return;
+
+      active = false;
+      unsubscribe();
+    };
   },
 
-  // Menyimpan fasilitas kesehatan ke state dan cache
+  // ----------------------------------------
+  // FACILITY CACHE
+  // ----------------------------------------
+
   setFacilities: async (facilities) => {
+    await saveCache(
+      FACILITY_CACHE_KEY,
+      facilities
+    );
+
     set({
       facilities,
+      lastSyncedAt: new Date().toISOString(),
     });
-
-    try {
-      await saveCache(
-        FACILITY_CACHE_KEY,
-        facilities
-      );
-    } catch (error) {
-      console.error(
-        'Gagal menyimpan fasilitas ke cache:',
-        error
-      );
-      throw error;
-    }
   },
 
-  // Memuat fasilitas kesehatan dari cache lokal
   loadCachedFacilities: async () => {
     try {
       const cached = await getCache<MedicalFacility[]>(
@@ -326,14 +318,63 @@ export const useAppStore = create<AppState>((set) => ({
     }
   },
 
-  // Mengatur status sinkronisasi
-  setSyncing: (syncing) => {
-    set({
-      isSyncing: syncing,
-    });
+  // ----------------------------------------
+  // FACILITY SYNCHRONIZATION
+  // ----------------------------------------
+
+  syncFacilities: async () => {
+    if (facilitySyncInProgress) {
+      facilitySyncPending = true;
+      return;
+    }
+
+    if (get().networkStatus !== 'online') {
+      return;
+    }
+
+    facilitySyncInProgress = true;
+    set({ isSyncing: true });
+
+    try {
+      do {
+        facilitySyncPending = false;
+
+        if (get().networkStatus !== 'online') {
+          break;
+        }
+
+        const remoteFacilities = await getMedicalFacilities();
+
+        if (get().networkStatus !== 'online') {
+          break;
+        }
+
+        await get().setFacilities(remoteFacilities);
+
+        console.log(
+          `Berhasil menyinkronkan ${remoteFacilities.length} fasilitas kesehatan.`
+        );
+
+      } while (
+        facilitySyncPending &&
+        get().networkStatus === 'online'
+      );
+
+    } catch (error) {
+      console.error(
+        'Gagal melakukan sinkronisasi fasilitas:',
+        error
+      );
+    } finally {
+      facilitySyncInProgress = false;
+      set({ isSyncing: false });
+    }
   },
 
-  // Memperbarui waktu sinkronisasi terakhir
+  setSyncing: (syncing) => {
+    set({ isSyncing: syncing });
+  },
+
   updateLastSyncedAt: () => {
     set({
       lastSyncedAt: new Date().toISOString(),
@@ -346,6 +387,7 @@ export const useAppStore = create<AppState>((set) => ({
 // ==========================================
 
 // User Selectors
+
 export const selectUser = (state: AppState) =>
   state.user;
 
@@ -356,6 +398,7 @@ export const selectUserNik = (state: AppState) =>
   state.userNik;
 
 // Application Selectors
+
 export const selectCurrentLocation = (state: AppState) =>
   state.currentLocation;
 
@@ -369,6 +412,7 @@ export const selectIsLoading = (state: AppState) =>
   state.isLoading;
 
 // Offline-First Selectors
+
 export const selectNetworkStatus = (state: AppState) =>
   state.networkStatus;
 
