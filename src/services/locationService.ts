@@ -1,13 +1,10 @@
+
 import * as ExpoLocation from 'expo-location';
 import type { Location } from '../types';
 
-// ==========================================
 // GET CURRENT GPS LOCATION
-// ==========================================
-
 export async function getCurrentLocation(): Promise<Location> {
   try {
-    // Memeriksa izin lokasi
     const { status } =
       await ExpoLocation.requestForegroundPermissionsAsync();
 
@@ -17,7 +14,6 @@ export async function getCurrentLocation(): Promise<Location> {
       );
     }
 
-    // Memastikan layanan GPS aktif
     const enabled = await ExpoLocation.hasServicesEnabledAsync();
 
     if (!enabled) {
@@ -26,7 +22,6 @@ export async function getCurrentLocation(): Promise<Location> {
       );
     }
 
-    // Mengambil koordinat GPS aktual
     const position =
       await ExpoLocation.getCurrentPositionAsync({
         accuracy: ExpoLocation.Accuracy.High,
@@ -42,7 +37,6 @@ export async function getCurrentLocation(): Promise<Location> {
       speed,
     } = position.coords;
 
-    // Validasi koordinat
     if (
       !Number.isFinite(latitude) ||
       !Number.isFinite(longitude) ||
@@ -69,10 +63,7 @@ export async function getCurrentLocation(): Promise<Location> {
   }
 }
 
-// ==========================================
 // CHECK LOCATION PERMISSION
-// ==========================================
-
 export async function checkLocationPermission(): Promise<boolean> {
   const { status } =
     await ExpoLocation.getForegroundPermissionsAsync();
